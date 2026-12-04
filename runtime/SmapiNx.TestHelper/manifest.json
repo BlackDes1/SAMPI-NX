@@ -1,0 +1,9 @@
+{
+  "Name": "SMAPI-NX Test Helper",
+  "Author": "SMAPI-NX",
+  "Version": "0.1.0",
+  "Description": "Test automation for SMAPI-NX: creates one test save if none exists and reports load/save state. Not for players.",
+  "UniqueID": "SmapiNx.TestHelper",
+  "EntryDll": "SmapiNx.TestHelper.dll",
+  "MinimumApiVersion": "4.0.0"
+}

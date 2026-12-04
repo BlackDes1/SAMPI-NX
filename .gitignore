@@ -1,0 +1,14 @@
+bin/
+obj/
+build/
+dist/
+test/
+*.nro
+*.elf
+*.o
+*.nso
+*.xnb
+*.pak
+logs/
+.vs/
+__pycache__/
