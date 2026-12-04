@@ -3,6 +3,8 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
+[System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException)
+[System.Windows.Forms.Application]::add_ThreadException({ param($s, $e) [void][System.Windows.Forms.MessageBox]::Show("Unexpected error: $($e.Exception.Message)", 'SMAPI-NX Builder', 'OK', 'Warning') })
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Core = Join-Path $Here 'Build-Core.ps1'
 Add-Type -TypeDefinition @"
@@ -67,7 +69,7 @@ function Add-Row([string]$label, [string]$hint) {
 function Pick-Folder([Windows.Forms.TextBox]$tb, [string]$desc) {
   $d = New-Object Windows.Forms.FolderBrowserDialog
   $d.Description = $desc
-  if ($tb.Text -and (Test-Path $tb.Text)) { $d.SelectedPath = $tb.Text }
+  if ($tb.Text -and (Test-Path -LiteralPath $tb.Text)) { $d.SelectedPath = $tb.Text }
   if ($d.ShowDialog() -eq 'OK') { $tb.Text = $d.SelectedPath }
 }
 
@@ -139,9 +141,10 @@ $f.Controls.Add($note)
 
 # ---------------------------------------------------------------- logic
 function Update-Game {
-  $p = $game[0].Text.Trim('"')
+  $p = $game[0].Text.Trim().Trim('"')
+  if (-not $p) { $game[2].Text = 'Folder that contains "Stardew Valley.dll" (Steam or GOG).'; $game[2].ForeColor = [Drawing.Color]::DimGray; return }
   $dll = Join-Path $p 'Stardew Valley.dll'
-  if ($p -and (Test-Path $dll)) {
+  if (Test-Path -LiteralPath $dll) {
     $v = (Get-Item $dll).VersionInfo.FileVersion
     $game[2].Text = "Found: version $v" + $(if ($v -notlike '1.6.15*') { ' – only 1.6.15 is tested!' } else { ' ✓' })
     $game[2].ForeColor = $(if ($v -like '1.6.15*') { [Drawing.Color]::ForestGreen } else { [Drawing.Color]::DarkOrange })
@@ -222,8 +225,8 @@ $btnTools.Add_Click({
 
 $btn.Add_Click({
   $gp = $game[0].Text.Trim().Trim('"'); $tg = $dest[0].Text.Trim().Trim('"'); $md = $mods[0].Text.Trim().Trim('"')
-  if (-not (Test-Path (Join-Path $gp 'Stardew Valley.dll'))) { [void][Windows.Forms.MessageBox]::Show('Please choose the folder of the PC version of Stardew Valley.', 'SMAPI-NX Builder'); return }
-  if (-not $tg -or -not (Test-Path $tg)) { [void][Windows.Forms.MessageBox]::Show('Please choose a target (SD card or folder).', 'SMAPI-NX Builder'); return }
+  if (-not $gp -or -not (Test-Path -LiteralPath (Join-Path $gp 'Stardew Valley.dll'))) { [void][Windows.Forms.MessageBox]::Show('Please choose the folder of the PC version of Stardew Valley.', 'SMAPI-NX Builder'); return }
+  if (-not $tg -or -not (Test-Path -LiteralPath $tg)) { [void][Windows.Forms.MessageBox]::Show('Please choose a target (SD card or folder).', 'SMAPI-NX Builder'); return }
   $a = @('-Mode', 'build', '-GamePath', $gp, '-Target', $tg, '-Turbo', $turboItems[$turbo.SelectedIndex][0])
   if ($md) { $a += @('-Mods', $md) }
   if (-not $cbIcon.Checked) { $a += '-NoIcon' }
