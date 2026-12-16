@@ -24,7 +24,7 @@ function Step([string]$t) { Write-Output "##STEP $t" }
 function Progress([int]$p) { Write-Output "##PROGRESS $p" }
 function Info([string]$t) { Write-Output $t }
 function Fail([string]$t) { Write-Output "##ERROR $t"; exit 1 }
-function Fix([string]$p) { if (-not $p) { return $p }; $p = $p.Trim().Trim('"').Trim(); if ($p -match '^[A-Za-z]:$') { $p += '\' }; return $p }
+function Fix([string]$p) { if (-not $p) { return $p }; $p = $p.Trim(); if ($p.IndexOf('"') -gt 0) { $p = $p.Substring(0, $p.IndexOf('"')) }; $p = $p.Trim('"').Trim(); if ($p -match '\\\.$') { $p = $p.Substring(0, $p.Length - 1) }; if ($p -match '^[A-Za-z]:$') { $p += '\' }; return $p }
 
 # ---------------------------------------------------------------- WSL helpers
 function Get-WslDistro {

@@ -162,7 +162,7 @@ $script:proc = $null
 function Run-Core([string[]]$coreArgs, [scriptblock]$onDone) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = 'powershell.exe'
-  $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $Core + '" ' + (($coreArgs | % { '"' + ($_ -replace '"', '') + '"' }) -join ' ')
+  $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $Core + '" ' + (($coreArgs | % { $v = ($_ -replace '"', ''); if ($v -match '\\$') { $v += '.' }; '"' + $v + '"' }) -join ' ')  # a trailing \ would escape the closing quote ("H:\" -> H:\.)
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
   $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
   $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
