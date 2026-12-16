@@ -20,6 +20,7 @@ static class XmlHybrid
     static readonly FieldInfo Typed = Ser.GetField("_typedSerializer", BindingFlags.NonPublic | BindingFlags.Instance);
     static readonly FieldInfo Primitive = Ser.GetField("_primitiveType", BindingFlags.NonPublic | BindingFlags.Instance);
     static readonly FieldInfo Mapping = Ser.GetField("_mapping", BindingFlags.NonPublic | BindingFlags.Instance);
+    static readonly FieldInfo RootType = Ser.GetField("_rootType", BindingFlags.NonPublic | BindingFlags.Instance);
     static readonly FieldInfo IsReflection = Ser.GetField("_isReflectionBasedSerializer", BindingFlags.NonPublic | BindingFlags.Instance);
     static object reflectionOnly, defaultMode;
     static readonly object modeLock = new();
@@ -43,6 +44,65 @@ static class XmlHybrid
         h.Patch(AccessTools.Method(reader, "WriteLiteralStructMethod"), transpiler: new HarmonyMethod(typeof(XmlHybrid), nameof(ExistingCollectionTranspiler)));
         h.Patch(AccessTools.Method(reader, "AddObjectsIntoTargetCollection"), prefix: new HarmonyMethod(typeof(XmlHybrid), nameof(AddObjectsPrefix)));
         ModeProp.SetValue(null, reflectionOnly);
+        InstallPeReaderFix(h);
+    }
+
+    /// <summary>SpaceCore adds its own members to Stardew's types (e.g. Farmer.SpaceCore_ExtraEquippables) by patching the
+    /// serializer code generator. The reflection reader can't see those members, so the serializers SpaceCore makes
+    /// (SerializerManager.InitializeSerializer) are built with code generation, as on the PC.</summary>
+    static void PatchSpaceCore(Harmony h, Assembly asm)
+    {
+        try
+        {
+            MethodInfo m = asm.GetType("SpaceCore.Framework.SerializerManager")?.GetMethod("InitializeSerializer", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(Type), typeof(Type[]) }, null);
+            if (m == null) { Boot.Log("SpaceCore: InitializeSerializer not found; its serializers use the reflection reader"); return; }
+            h.Patch(m, prefix: new HarmonyMethod(typeof(XmlHybrid), nameof(CodegenPrefix)), finalizer: new HarmonyMethod(typeof(XmlHybrid), nameof(CodegenFinalizer)));
+            Boot.Log("SpaceCore: its save serializers are built with code generation");
+        }
+        catch (Exception e) { Boot.Log("SpaceCore serializer patch failed: " + e.Message); }
+    }
+
+    static void CodegenPrefix(out bool __state)
+    {
+        System.Threading.Monitor.Enter(modeLock);
+        __state = true;
+        ModeProp.SetValue(null, defaultMode);
+    }
+
+    static Exception CodegenFinalizer(bool __state, Exception __exception)
+    {
+        if (__state)
+        {
+            ModeProp.SetValue(null, reflectionOnly);
+            System.Threading.Monitor.Exit(modeLock);
+        }
+        return __exception;
+    }
+
+    /// <summary>PEReader (used by SpaceCore.GatherLocals to read embedded PDBs) tries a memory-mapped file, which this
+    /// platform doesn't support (PlatformNotSupportedException -> "SpaceCore crashed on entry"). Make the attempt report
+    /// "not possible", so the reader falls back to reading the stream into memory.</summary>
+    static void InstallPeReaderFix(Harmony h)
+    {
+        try
+        {
+            Type t = Type.GetType("System.Reflection.Internal.StreamMemoryBlockProvider, System.Reflection.Metadata");
+            MethodInfo m = t == null ? null : AccessTools.Method(t, "TryCreateMemoryMappedFileBlock");
+            if (m == null) { Boot.Log("PEReader fix: TryCreateMemoryMappedFileBlock not found"); return; }
+            h.Patch(m, transpiler: new HarmonyMethod(typeof(XmlHybrid), nameof(NoMemoryMapTranspiler)));
+            Boot.Log("PEReader: memory-mapped blocks disabled");
+        }
+        catch (Exception e) { Boot.Log("PEReader fix not installed: " + e.Message); }
+    }
+
+    static System.Collections.Generic.IEnumerable<CodeInstruction> NoMemoryMapTranspiler(System.Collections.Generic.IEnumerable<CodeInstruction> code)
+    {
+        // bool TryCreateMemoryMappedFileBlock(long start, int size, out MemoryMappedFileBlock block) { block = null; return false; }
+        yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldarg_3);
+        yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldnull);
+        yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Stind_Ref);
+        yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldc_I4_0);
+        yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ret);
     }
 
     static readonly ConcurrentDictionary<Type, MethodInfo> addMethods = new();
@@ -240,12 +300,136 @@ static class XmlHybrid
     static bool IsReflectionBuilt(XmlSerializer s) =>
         TempAssembly.GetValue(s) == null && Primitive.GetValue(s) == null && !(bool)Typed.GetValue(s);
 
-    static bool DeserializePrefix(XmlSerializer __instance)
+    static readonly ConditionalWeakTable<XmlSerializer, object> needsCodegen = new();
+    const BindingFlags AnyInst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    static bool DeserializePrefix(XmlSerializer __instance, XmlReader xmlReader, string encodingStyle, ref object __result)
     {
+        if (!IsReflectionBuilt(__instance))
+            return true;
+        if (!needsCodegen.TryGetValue(__instance, out object flag))
+        {
+            string missing = null;
+            try { missing = FindMissingMember(__instance); } catch (Exception e) { Boot.Log("XmlSerializer: member check failed: " + e.Message); }
+            flag = missing != null;
+            needsCodegen.Add(__instance, flag);
+            if (missing != null)
+                Boot.Log($"XmlSerializer: {missing} is not a real member (added by a mod's serializer patch); reading with the code-generated reader");
+        }
+        if ((bool)flag)
+        {
+            XmlSerializer twin = GetTwin(__instance);
+            if (twin != null)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                lock (modeLock)
+                {
+                    // the mode is checked when Deserialize runs, so it must be the default one for the whole call
+                    ModeProp.SetValue(null, defaultMode);
+                    try { __result = twin.Deserialize(xmlReader, encodingStyle); }
+                    finally { ModeProp.SetValue(null, reflectionOnly); }
+                }
+                Boot.Log($"XmlSerializer: code-generated read took {sw.ElapsedMilliseconds} ms");
+                return false;
+            }
+        }
         // keep reading through reflection even while the mode is switched for a code-generated write
-        if (IsReflectionBuilt(__instance) && !(bool)IsReflection.GetValue(__instance))
+        if (!(bool)IsReflection.GetValue(__instance))
             IsReflection.SetValue(__instance, true);
         return true;
+    }
+
+    /// <summary>The code-generated counterpart of a reflection-built serializer (built once, in default mode).</summary>
+    static XmlSerializer GetTwin(XmlSerializer inst)
+    {
+        lock (modeLock)
+        {
+            if (twins.TryGetValue(inst, out XmlSerializer twin))
+                return twin;
+            ModeProp.SetValue(null, defaultMode);
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var mapping = (XmlTypeMapping)Mapping.GetValue(inst);
+                Type root = RootType?.GetValue(inst) as Type;
+                if (mapping != null) twin = new XmlSerializer(mapping);
+                else if (root != null) twin = new XmlSerializer(root);
+                else return null;
+                twins.AddOrUpdate(inst, twin);
+                Boot.Log($"XmlSerializer: built code-generated twin for {mapping?.TypeFullName ?? root.FullName} in {sw.ElapsedMilliseconds} ms");
+                return twin;
+            }
+            finally { ModeProp.SetValue(null, reflectionOnly); }
+        }
+    }
+
+    // ---- detection of members that exist only in the XML mapping (added by patches of the serializer generator) ----
+
+    static object Get(object o, string name)
+    {
+        if (o == null) return null;
+        Type t = o.GetType();
+        while (t != null)
+        {
+            PropertyInfo p = t.GetProperty(name, AnyInst | BindingFlags.DeclaredOnly);
+            if (p != null) return p.GetValue(o);
+            FieldInfo f = t.GetField(name, AnyInst | BindingFlags.DeclaredOnly);
+            if (f != null) return f.GetValue(o);
+            t = t.BaseType;
+        }
+        return null;
+    }
+
+    static string FindMissingMember(XmlSerializer s)
+    {
+        object mapping = Get(Mapping.GetValue(s), "Mapping");
+        return mapping == null ? null : Walk(mapping, new System.Collections.Generic.HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance));
+    }
+
+    static string Walk(object mapping, System.Collections.Generic.HashSet<object> seen)
+    {
+        if (mapping == null || !seen.Add(mapping)) return null;
+        string kind = mapping.GetType().Name;
+        if (kind == "StructMapping")
+        {
+            Type clr = Get(Get(mapping, "TypeDesc"), "Type") as Type;
+            if (Get(mapping, "Members") is System.Collections.IEnumerable members)
+                foreach (object m in members)
+                {
+                    string name = Get(m, "Name") as string;
+                    if (clr != null && name != null && !HasMember(clr, name))
+                        return clr.Name + "." + name;
+                    if (Get(m, "Elements") is System.Collections.IEnumerable els)
+                        foreach (object e in els)
+                        {
+                            string r = Walk(Get(e, "Mapping"), seen);
+                            if (r != null) return r;
+                        }
+                }
+            for (object d = Get(mapping, "DerivedMappings"); d != null; d = Get(d, "NextDerivedMapping"))
+            {
+                string r = Walk(d, seen);
+                if (r != null) return r;
+            }
+        }
+        else if (kind == "ArrayMapping" && Get(mapping, "Elements") is System.Collections.IEnumerable items)
+        {
+            foreach (object e in items)
+            {
+                string r = Walk(Get(e, "Mapping"), seen);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    static bool HasMember(Type t, string name)
+    {
+        const BindingFlags all = AnyInst | BindingFlags.FlattenHierarchy;
+        for (Type x = t; x != null; x = x.BaseType)
+            if (x.GetField(name, all | BindingFlags.DeclaredOnly) != null || x.GetProperty(name, all | BindingFlags.DeclaredOnly) != null)
+                return true;
+        return false;
     }
 
     static bool SerializePrefix(XmlSerializer __instance, XmlWriter xmlWriter, object o, XmlSerializerNamespaces namespaces, string encodingStyle, string id)
@@ -261,9 +445,21 @@ static class XmlHybrid
                 if (!twins.TryGetValue(__instance, out XmlSerializer twin))
                 {
                     var sw = System.Diagnostics.Stopwatch.StartNew();
-                    twin = new XmlSerializer((XmlTypeMapping)Mapping.GetValue(__instance));
+                    // Some serializers (e.g. the ones of SerializableDictionary) have no mapping stored: build from the root type.
+                    var mapping = (XmlTypeMapping)Mapping.GetValue(__instance);
+                    Type root = RootType?.GetValue(__instance) as Type;
+                    string what = mapping?.TypeFullName ?? root?.FullName;
+                    if (mapping != null)
+                        twin = new XmlSerializer(mapping);
+                    else if (root != null)
+                        twin = new XmlSerializer(root);
+                    else
+                    {
+                        Boot.Log("XmlSerializer: no mapping and no root type; using the reflection writer");
+                        return true;
+                    }
                     twins.AddOrUpdate(__instance, twin);
-                    Boot.Log($"XmlSerializer: built writer for {((XmlTypeMapping)Mapping.GetValue(__instance)).TypeFullName} in {sw.ElapsedMilliseconds} ms");
+                    Boot.Log($"XmlSerializer: built writer for {what} in {sw.ElapsedMilliseconds} ms");
                 }
                 twin.Serialize(xmlWriter, o, namespaces, encodingStyle, id);
             }

@@ -13,6 +13,7 @@ static class Boot
     static readonly object logLock = new();
 
     internal static void Log(string s) => W(s);
+    static bool sectionTimerOn, unpatchDone;
     static void W(string s)
     {
         string line = $"[{DateTime.Now:HH:mm:ss.fff}] {s}";
@@ -671,6 +672,32 @@ static class Boot
             }
             string name = mode switch { 0 => "title", 3 => "playing", 6 => "loading", _ => mode.ToString() };
             W($"game mode: {name} ({(DateTime.Now - bootTime).TotalSeconds:0} s since boot)");
+            if (mode == 3 && !sectionTimerOn && File.Exists("/switch/smapi-nx/game/sectiontimer"))
+            {
+                sectionTimerOn = true;
+                try { SectionTimer.Install(); } catch (Exception e) { W("sectiontimer failed: " + e); }
+            }
+            if (mode == 3 && !unpatchDone && File.Exists("/switch/smapi-nx/game/unpatch"))
+            {
+                unpatchDone = true;
+                // lines: "<harmony owner id> <Full.Type.Name>.<Method>" ('#' comment); removes that owner's patches from every overload
+                int removed = 0;
+                foreach (string raw in File.ReadAllLines("/switch/smapi-nx/game/unpatch"))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith("#")) continue;
+                    string[] parts = line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length != 2) continue;
+                    foreach (MethodBase m in Harmony.GetAllPatchedMethods().ToArray())
+                    {
+                        if ($"{m.DeclaringType?.FullName}.{m.Name}" != parts[1]) continue;
+                        if (!Harmony.GetPatchInfo(m).Owners.Contains(parts[0])) continue;
+                        try { new Harmony(parts[0]).Unpatch(m, HarmonyPatchType.All, parts[0]); removed++; }
+                        catch (Exception e) { W($"unpatch {line} failed: {e.Message}"); }
+                    }
+                }
+                W($"unpatch: removed {removed} patches listed in game/unpatch");
+            }
             if (mode == 3 && File.Exists("/switch/smapi-nx/game/patchlist"))
             {
                 var lines = new System.Collections.Generic.List<string>();
@@ -992,6 +1019,10 @@ static class Boot
         {
             try { XmlHybrid.Install(); W("XmlSerializer: hybrid (reflection read, code-generated write)"); }
             catch (Exception e) { W("XmlSerializer hybrid not installed: " + e); }
+        }
+        if (!File.Exists(Path.Combine(dir, "no-modfixes")))
+        {
+            try { ModFixes.Install(); } catch (Exception e) { W("mod fixes not installed: " + e); }
         }
         if (File.Exists(Path.Combine(dir, "profile")))
             Environment.SetEnvironmentVariable("SMAPI_NX_PROFILE", "1");

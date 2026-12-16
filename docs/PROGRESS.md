@@ -476,3 +476,41 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
 - Standard launcher for releases: kit `base.o` + .NET framework AOT only (`wsl/make_standard_nro.sh`, 119 MB,
   no game code).
 - Release check: every file is compared by hash against the PC game folder; packaging fails on a match.
+
+## Session 14 (2026-12-16) – save never completed (loading screen hang)
+- Logs from the console (`test/console-logs-1216`): saving failed with `ArgumentNullException xmlTypeMapping` in `XmlHybrid.SerializePrefix`
+  (some serializers, e.g. the `SerializableDictionary<string,LocationWeather>` one and `StartupPreferences` on first try, have no `_mapping`).
+  Result: the save folder held only a 0-byte `*_STARDEWVALLEYSAVETMP`; loading that entry hangs.
+- Fix (`XmlHybrid.cs`): build the writer twin from `_rootType` when `_mapping` is null; otherwise fall back to the reflection writer.
+- Also: SpaceCore "crashed on entry" (`MemoryMappedFiles is not supported`, PEReader in `GatherLocals`). Patch of
+  `StreamMemoryBlockProvider.TryCreateMemoryMappedFileBlock` (returns false -> stream is read into memory).
+- Built `build/boot-1216/SmapiNx.Boot.dll`, pushed to the console (old one: `SmapiNx.Boot.dll.bak-1216`) and the mirror. **Not yet tested on hardware.**
+- Builder payload / `dist` still contain the old Boot DLL.
+- Test 2: saving now works (3 MB save written). Loading failed: reflection reader can't read `SpaceCore_ExtraEquippables`
+  (a member SpaceCore adds by patching the serializer code generator). Fix: SpaceCore's `SerializerManager.InitializeSerializer`
+  runs with code generation (Harmony prefix/finalizer, patched on SpaceCore's assembly load). Pushed, not yet tested on hardware.
+- Test 3 (hardware, handheld): fix of the SpaceCore reader. Serializers whose mapping has members that don't exist in the CLR type
+  (SpaceCore_ExtraEquippables, Friendship.questionsAsked) are now read with a code-generated twin (the XmlSerializer mode is checked
+  at call time, so Deserialize runs under the default mode). Save `qqqw_457087001` loads and plays (`game mode: playing`, screenshot
+  `win/logs/switch/ingame1.jpg`). Cost: first load builds SaveGame/Farmer readers (~7 s + ~5 s) and reads in ~12 s.
+- Open: the crash after "new game" reported by the user (log was overwritten by `sw_tool run`, which deletes the old logs first). Re-test saving with the new DLL.
+- Open: `sw_tool.py run` opens LOAD with DDOWN,A; the title buttons start on NEW, so it needs DRIGHT,A.
+
+## Session 14b (2026-12-16) – OunceDew-Valley features, performance log
+- Source of ideas: github.com/DylanStrine/OunceDew-Valley (MIT; SMAPI patch LGPL). Runtime is CoreCLR/kaiHEN on Switch 2, so only SMAPI-level
+  ideas apply. Split of its `patches/smapi/switch2.patch` per file: `build/od/split/`.
+- Done in our SMAPI fork (backups in `build/smapi-bak-1216`): log file written by its own thread (`LogFileManager`, flush on errors),
+  `JsonHelper.WriteJsonFile` skips unchanged files (in SMAPI.Toolkit.dll: **not yet in the mirror/turbo**, copy `smapi/src/SMAPI.Toolkit/bin/Release/net6.0/SMAPI.Toolkit.dll` to `smapi-internal` before the next turbo build).
+- Already in our fork: the location-tracker "nothing changed" shortcut (the patch reported "previously applied").
+- Not applicable / not done: GC compaction (needs a host native call), SwitchModCache/MapCache/PngDecoder (large, other runtime), TenMinuteSpreader (OunceDew
+  has it off by default), SkipIntro, EarlySerializers (our twins are built on first use; see below).
+- Turbo rebuilt (LLVM, 6 min), pushed with `StardewModdingAPI.dll` (**SMAPI dll on the console must match the NRO**: a mismatch hangs at "Loading mods").
+- Builder package `dist/SMAPI-NX-Builder.zip` rebuilt with the fixed Boot DLL and the new SMAPI (no hardware test of the Builder result yet).
+- Performance log: `docs/perf/2026-12-16.md`, tool `tools/perf_summary.py`. `sw_tool.py run` fixed (LOAD via DRIGHT, slots check) - backup `sw_tool.py.bak-1216`.
+- Buff Framework hitch fixed (`ModFixes.cs`, Harmony prefix on SMAPI `GameContentHelper.InvalidateCache(string)`): dictionary reload once per
+  in-game day. Hardware: no Buff Framework hitch in 180 s of play (before: 30-100 ms every ~7 s). Steady FPS still ~33 on the new farm.
+- Session 14c: turbo flags (`build/turbo-kit/build_turbo.sh`, backup `build/build_turbo.sh.bak-1216`): MONO_INLINELIMIT=48
+  (TURBO_INLINELIMIT), llvmllc=-mcpu=cortex-a57, direct calls for xTile/Netcode/GameData. Full LLVM rebuild 33 min.
+  SMAPI `NxLocationSpread.cs`: locations without a player update every 3rd tick with 3x elapsed (`game/locspread` N, `game/no-locspread`).
+  Boot: `SectionTimer.cs` (`game/sectiontimer`; never time MonoGame methods: freezes), `game/unpatch` list.
+  Hardware, new farm: 33.5 -> 36.5 FPS median (update 10.2 -> 9.4 ms, draw ~18 ms unchanged). Draw is the bottleneck.

@@ -172,6 +172,7 @@ internal class LogManager : IDisposable
         try
         {
             File.WriteAllText(Constants.FatalCrashMarker, string.Empty);
+            this.LogFile.Flush(); // Switch 2
             File.Copy(this.LogFile.Path, Constants.FatalCrashLog, overwrite: true);
         }
         catch (Exception ex)

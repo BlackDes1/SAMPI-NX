@@ -165,6 +165,8 @@ internal class Monitor : IMonitor
 
         // write to log file
         this.LogFile.WriteLine(fullMessage);
+        if (level is ConsoleLogLevel.Error or ConsoleLogLevel.Alert or ConsoleLogLevel.Critical)
+            this.LogFile.Flush(); // Switch 2: make sure it's in the file, in case the game ends here
     }
 
     /// <summary>Generate a message prefix for the current time.</summary>

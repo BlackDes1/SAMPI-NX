@@ -8,63 +8,95 @@ SMAPI-NX runs the **PC version** of Stardew Valley 1.6.15 with [SMAPI](https://g
 
 ## Status (experimental)
 
-Tested on real hardware (Switch, handheld, stock clocks) with 38 C# mods and 14 content packs:
+Measured on real hardware (Switch, handheld, stock clocks), 38 C# mods + 14 content packs, LLVM turbo:
 
 | | |
 |---|---|
-| In game (farm), turbo build with LLVM | ~59 FPS |
-| Start → title screen | ~2 min (about 50 s of that is the Homebrew loader reading the large NRO) |
-| Loading a save | ~50 s |
+| Established farm (few objects on screen) | ~59 FPS |
+| Fresh farm full of weeds and stones | ~36 FPS (draw-bound, being worked on) |
+| Start → title screen | ~1.5–3 min (about 50 s is the Homebrew loader reading the large NRO) |
+| Loading a save | ~30–50 s (the first load after start is the slowest) |
 
-What works:
-- SMAPI's mod loading, events, content API and Harmony patches.
-- Saving and loading.
-- Sound and controller input.
-- Docked and handheld mode.
-- A loading screen that shows which mod or asset is loading.
+What works: SMAPI mod loading, events, content API and Harmony patches; **saving and loading (also with SpaceCore)**; sound; controller; docked and handheld; a loading screen that shows which mod is loading.
 
-Known issues: occasional short hitches with some mods, slow first opening of big menus, and long load times. See [docs/PROGRESS.md](docs/PROGRESS.md).
+Known issues: lower FPS on busy maps, short hitches when a new area or menu opens for the first time, long start-up. Details: [docs/PROGRESS.md](docs/PROGRESS.md), measurements: [docs/perf](docs/perf).
 
-## Requirements
+## What you need
 
-- A Switch with **Atmosphère** custom firmware and the Homebrew Menu. Start it with **title takeover** (hold **R** while starting any game); applet mode does not have enough memory.
-- **Stardew Valley for PC, version 1.6.15** (Steam or GOG), installed on a Windows PC.
-- Windows 10/11. For the turbo build: WSL (the builder installs it), and 8 GB RAM or more for the fastest (LLVM) mode.
+- A Switch with **Atmosphère** custom firmware and the Homebrew Menu (hbmenu).
+- **Stardew Valley for PC, version 1.6.15** (Steam or GOG), installed on a **Windows 10/11** PC.
+- For the fast "turbo" build: 8 GB RAM or more in the PC. The builder installs everything else it needs.
 - About 1.5 GB free on the SD card, plus your mods.
 
-## Install with the builder
+## Step-by-step: using the builder
 
-1. Download `SMAPI-NX-Builder.zip` from [Releases](../../releases/latest) and unzip it.
-2. Run **`SMAPI-NX Builder.cmd`**.
-3. Choose:
-   - your Stardew Valley PC folder (the one with `Stardew Valley.dll`);
-   - your Mods folder (optional);
-   - the target: your SD card, or any folder that you copy to the SD card later.
-4. Choose a **Turbo** mode:
+### 1. Download
+Download **`SMAPI-NX-Builder.zip`** from [Releases](../../releases/latest) and unzip it to a folder **without special characters**, e.g. `C:\SMAPI-NX-Builder`.
 
-   | Mode | Speed in game | Build time | Notes |
-   |---|---|---|---|
-   | Automatic (recommended) | | | Picks LLVM if WSL has enough RAM |
-   | LLVM | ~60 FPS | 20–40 min | |
-   | Quick | ~48 FPS | 5–10 min | |
-   | Off | much slower | none | Needs no tools; uses only the standard launcher |
+### 2. Start the builder
+Double-click **`SMAPI-NX Builder.cmd`**. A window opens. If Windows asks whether to run it, choose *More info → Run anyway* (the builder is a PowerShell script, it is not signed).
 
-5. If the builder shows missing tools, click **Install tools**. The builder then downloads and installs:
-   - WSL with Ubuntu, from Microsoft (needs administrator rights and maybe a restart);
-   - the devkitPro Switch toolchain (devkitA64, libnx), from devkitPro's package server.
-6. Click **Build**. The builder:
-   - copies SMAPI-NX and your game files to `\switch\smapi-nx` on the target (existing saves are kept);
-   - takes the game icon from your game for the Homebrew Menu;
-   - compiles the turbo launcher.
-7. On the Switch: hold **R**, start any game, then choose **smapi_nx** in the Homebrew Menu.
+### 3. Fill in the four fields (top to bottom)
+| Field | What to choose |
+|---|---|
+| **1. Stardew Valley folder** | Your PC game folder, the one that contains `Stardew Valley.dll`. Steam: right-click the game → *Manage → Browse local files*. The builder shows *"Found: version 1.6.15 ✓"* when it is right. |
+| **2. Mods folder** (optional) | The folder with your SMAPI mods (each mod in its own subfolder). Leave empty for no mods. |
+| **3. Target** | Your **SD card** (e.g. `E:\`) or any empty folder that you copy to the SD card later. |
+| **4. Options → Turbo** | Leave it on **Automatic**. |
 
-**After adding or updating mods:**
-1. Start the game once so SMAPI can rewrite the new mods.
-2. Run the builder again (with the SD card in the PC) so the new mods are compiled too.
+Turbo modes (turbo = the game, SMAPI and your mods are compiled to native ARM code on your PC):
 
-Mods that are not compiled still work, but they run slower.
+| Mode | Speed in game | Build time | When to use |
+|---|---|---|---|
+| **Automatic** (recommended) | best your PC can do | | Picks LLVM if your PC has enough RAM, else Quick |
+| LLVM | fastest | 30–40 min | 8 GB+ RAM |
+| Quick | ~20 % slower than LLVM | 5–10 min | weaker PCs, quick tests |
+| Off | much slower | none | no tools needed; only for testing |
 
-Command line instead of the GUI: `builder\Build-Core.ps1 -Mode build -GamePath "<game>" -Target E:\ -Mods "<mods>" -Turbo auto`.
+### 4. Install the tools (first time only)
+Box **5. Tools** shows whether the turbo tools are installed. If it says *Missing*, click **Install tools**:
+- WSL with Ubuntu (from Microsoft; needs administrator rights and maybe a **restart** – after a restart just start the builder again);
+- the devkitPro Switch toolchain.
+
+When the box shows a green ✓, continue.
+
+### 5. Build
+Click **Build** and wait. The progress line shows each step. The builder:
+- copies SMAPI-NX and your own game files to `\switch\smapi-nx` on the target (existing **saves are kept**);
+- makes the Homebrew Menu icon from your game;
+- compiles the turbo launcher.
+
+When it says **Done!**, eject the SD card safely.
+
+### 6. Play
+On the Switch: **hold R** while starting any installed game (title takeover – the album/applet mode does not have enough memory), then choose **smapi_nx** in the Homebrew Menu. The first start takes a few minutes.
+
+### After adding or updating mods
+1. Start the game once (SMAPI prepares the new mods).
+2. Run the builder again with the same settings, so the new mods get compiled too. Mods that are not compiled still work, only slower.
+
+### Command line (instead of the window)
+`builder\Build-Core.ps1 -Mode build -GamePath "<game folder>" -Target E:\ -Mods "<mods folder>" -Turbo auto`
+
+### Switches (empty files you can create on the SD card)
+| File | Effect |
+|---|---|
+| `/switch/smapi-nx/no-loadscreen` | no SMAPI-NX loading screen |
+| `/switch/smapi-nx/game/no-modfixes` | turn off built-in mod fixes (Buff Framework reload fix) |
+| `/switch/smapi-nx/game/no-locspread` | update every location every tick (default: locations without a player every 3rd tick) |
+| `/switch/smapi-nx/game/locspread` | contains a number N (1–8): update locations without a player every N ticks |
+| `/switch/smapi-nx/game/unpatch` | lines `<harmony id> <Full.Type>.<Method>`: remove these mod patches at load (for performance) |
+| `/switch/smapi-nx/game/xmlcodegen` | old save serializer path (diagnostics) |
+| `/switch/smapi-nx/game/sectiontimer` | per-method timing in `smapi-nx-boot.txt` (diagnostics, costs FPS) |
+
+### Troubleshooting
+| Problem | What to do |
+|---|---|
+| Black screen for ~1 minute after choosing smapi_nx | Normal: the loader reads the large NRO. |
+| "Not enough memory" / crash right at start | Start with **title takeover** (hold R while starting a game), not from the album. |
+| Save does not load / endless loading screen | Send `/switch/smapi-nx/game/smapi-nx-boot.txt` and `/switch/smapi-nx/home/.config/StardewValley/ErrorLogs/SMAPI-latest.txt` with your issue. Back up `/switch/smapi-nx/home/.config/StardewValley/Saves` before updates. |
+| Builder says *Turbo build failed* | The game still works with the standard launcher, only slower. Check the log in the builder window; often WSL needs a restart or more RAM. |
+| A mod does not work | See [docs/MOD_COMPATIBILITY.md](docs/MOD_COMPATIBILITY.md). |
 
 ## How it works
 
@@ -74,7 +106,10 @@ Command line instead of the GUI: `builder\Build-Core.ps1 -Mode build -GamePath "
 - `turbo/`: the turbo build. It compiles assemblies with `mono-aot-cross` (optionally LLVM) and links them with the pre-built launcher (`base.o`).
 - `wsl/`: scripts that build the runtime, the AOT cross compiler and the turbo kit from source. `wsl/patch_runtime.py` holds the runtime patches.
 - `builder/`: the Windows GUI builder.
+- Built-in performance work: hybrid XmlSerializer (fast reading, code-generated writing; mods that add save fields such as SpaceCore are detected), SMAPI log on its own thread, unchanged JSON files are not rewritten, location updates spread over ticks, mod fixes (`runtime/SmapiNx.Boot/ModFixes.cs`).
 - `tools/nxpack`, `native/modloader`: a separate track for content packs on the *installed Switch game* (LayeredFS).
+
+Taking over development (people or AI agents): start with [AI_HANDOFF.md](AI_HANDOFF.md).
 
 Building everything from source is described in [docs/BUILDING.md](docs/BUILDING.md). It needs devkitPro, the .NET SDK and WSL Ubuntu, and building the runtime takes several hours.
 
@@ -88,6 +123,7 @@ Building everything from source is described in [docs/BUILDING.md](docs/BUILDING
 - **[devkitPro](https://devkitpro.org)** (devkitA64, libnx, switch-tools) and the Switch ports of SDL2, Mesa, OpenAL Soft, zlib, libpng, libjpeg-turbo, libwebp and lz4.
 - **[Mono.Cecil](https://github.com/jbevain/cecil)** by Jb Evain (MIT), **[Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json)** (MIT) and SMAPI's other dependencies.
 - **[cimgui](https://github.com/cimgui/cimgui)** / Dear ImGui (MIT).
+- **[OunceDew-Valley](https://github.com/DylanStrine/OunceDew-Valley)** by DylanStrine (MIT): ideas for the SMAPI log thread and skipping unchanged JSON writes.
 - **[Stardew Valley](https://www.stardewvalley.net)** by ConcernedApe. Everyone who made the mods this was tested with.
 
 ## Legal

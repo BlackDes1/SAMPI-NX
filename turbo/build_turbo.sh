@@ -42,6 +42,7 @@ export MONO_PATH="$LIB:$FW:$W/ref:$W/mods"
   done
   [ "$TURBO_SET" = framework ] || for f in "$W/ref/"*.dll; do
     case "$(basename "$f")" in Microsoft.Xna.Framework.dll|SmapiNx.*|GalaxyCSharp.dll|SkiaSharp.dll|TextCopy.dll) continue;; esac
+    case "$(basename "$f")" in xTile.dll|Netcode.dll|StardewValley.GameData.dll) echo "$f|nodebug"; continue;; esac  # direct calls: no mod patches these
     echo "$f|no-direct-calls"
   done
   [ "$TURBO_SET" = framework ] || for f in "$W/mods/"*.dll; do
@@ -50,6 +51,8 @@ export MONO_PATH="$LIB:$FW:$W/ref:$W/mods"
   done
 } > "$W/list"
 echo "== compiling $(wc -l < "$W/list") assemblies to native code ($(nproc) at a time)"
+# larger inline limit (IL bytes; Mono's LLVM AOT default is 30): small MonoGame/Netcode helpers get inlined into game code
+export MONO_INLINELIMIT=${TURBO_INLINELIMIT:-48}
 compile() {
   f=${1%%|*}; opts=${1#*|}; n=$(basename "$f" .dll); n=${n// /_}
   if [ "$TURBO_RESUME" = 1 ] && [ -f "$W/obj/$n.o" ]; then echo "  ok   $n (kept)"; return; fi
@@ -58,7 +61,7 @@ compile() {
   # TURBO_LLVM=1: LLVM code generation (needs the LLVM cross compiler with opt/llc in TURBO_LLVM_DIR or $KIT/bin)
   if [ "$TURBO_LLVM" = 1 ] && ! echo ",$TURBO_LLVM_EXCLUDE," | grep -q ",$n,"; then
     LD=${TURBO_LLVM_DIR:-$KIT/bin}
-    llvm="llvm,llvm-path=$LD,llvm-outfile=$W/obj/$n-llvm.o,"
+    llvm="llvm,llvm-path=$LD,llvm-outfile=$W/obj/$n-llvm.o,llvmllc=-mcpu=cortex-a57,"
   fi
   AOTC="${TURBO_LLVM_DIR:-$KIT/bin}/mono-aot-cross"
   # without LLVM use the plain cross compiler when the kit has it (the proven pair)

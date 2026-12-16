@@ -2054,6 +2054,7 @@ internal class SCore : IDisposable
         this.ReloadTranslations(loaded);
 
         // initialize loaded non-content-pack mods
+        NxLocationSpread.Install(this.Monitor); // SMAPI-NX
         this.Monitor.Log("Launching mods...", LogLevel.Debug);
         NxLoadingScreen.SetPhase("Starting mods", 0.5f, 0.75f, loadedMods.Count);
         int nxLaunchIndex = 0;

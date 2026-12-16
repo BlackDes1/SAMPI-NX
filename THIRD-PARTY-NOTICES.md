@@ -24,3 +24,4 @@
 - Stardew Valley code, assets and data (© ConcernedApe). The builder copies them from the user's own PC installation onto the user's SD card. The game icon is extracted from the user's `Stardew Valley.exe` at build time.
 - Nintendo firmware, keys or game dumps.
 - Artwork derived from the game. Upstream SMAPI's icons (`SMAPI/icon.ico`, `SMAPI/Icon.bmp`, the NuGet icon) and the smapi.io website project (`SMAPI.Web`, except `SMAPI.metadata.json`, which the build needs) were removed from this fork.
+| OunceDew-Valley (ideas, adapted code) | `smapi/src/SMAPI/Framework/Logging/LogFileManager.cs`, `smapi/src/SMAPI.Toolkit/Serialization/JsonHelper.cs` | MIT | https://github.com/DylanStrine/OunceDew-Valley |

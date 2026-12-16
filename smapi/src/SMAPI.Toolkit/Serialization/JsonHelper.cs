@@ -148,6 +148,18 @@ public class JsonHelper
 
         // write file
         string json = this.Serialize(model);
+
+        // Switch 2: some mods write all their files back each day, usually unchanged. Writing to the
+        // SD card is much slower than reading from it, so check first.
+        try
+        {
+            if (File.Exists(fullPath) && File.ReadAllText(fullPath) == json)
+                return;
+        }
+        catch (IOException)
+        {
+            // write it
+        }
         File.WriteAllText(fullPath, json);
     }
 
