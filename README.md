@@ -40,9 +40,23 @@ Double-click **`SMAPI-NX Builder.cmd`**. A window opens. If Windows asks whether
 | Field | What to choose |
 |---|---|
 | **1. Stardew Valley folder** | Your PC game folder, the one that contains `Stardew Valley.dll`. Steam: right-click the game → *Manage → Browse local files*. The builder shows *"Found: version 1.6.15 ✓"* when it is right. |
-| **2. Mods folder** (optional) | The folder with your SMAPI mods (each mod in its own subfolder). Leave empty for no mods. |
+| **2. Mods folder** (optional) | The folder with your SMAPI mods. Leave empty for no mods. **Mods must be extracted** (see below) – `.zip` files are ignored. |
 | **3. Target** | Your **SD card** (e.g. `E:\`) or any empty folder that you copy to the SD card later. |
 | **4. Options → Turbo** | Leave it on **Automatic**. |
+
+> **Important: unzip your mods first.** Mods downloaded from Nexus or elsewhere come as `.zip` files. The builder and SMAPI do **not** read `.zip` files. Extract every mod so that each mod has its own folder with a `manifest.json` inside:
+>
+> ```
+> Mods\
+>   ContentPatcher\
+>     manifest.json
+>     ContentPatcher.dll
+>   [CP] Some Content Pack\
+>     manifest.json
+>     content.json
+> ```
+>
+> Wrong: `Mods\ContentPatcher.zip` (not extracted) or `Mods\ContentPatcher\ContentPatcher\manifest.json` (one folder too deep). Some zips contain several mods – extract all of them into `Mods`.
 
 Turbo modes (turbo = the game, SMAPI and your mods are compiled to native ARM code on your PC):
 
@@ -96,6 +110,7 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 | "Not enough memory" / crash right at start | Start with **title takeover** (hold R while starting a game), not from the album. |
 | Save does not load / endless loading screen | Send `/switch/smapi-nx/game/smapi-nx-boot.txt` and `/switch/smapi-nx/home/.config/StardewValley/ErrorLogs/SMAPI-latest.txt` with your issue. Back up `/switch/smapi-nx/home/.config/StardewValley/Saves` before updates. |
 | Builder says *Turbo build failed* | The game still works with the standard launcher, only slower. Check the log in the builder window; often WSL needs a restart or more RAM. |
+| A mod is missing in game | Check that it is **extracted** (no `.zip`) and that its `manifest.json` is directly inside its own folder in `Mods`. |
 | A mod does not work | See [docs/MOD_COMPATIBILITY.md](docs/MOD_COMPATIBILITY.md). |
 
 ## How it works
