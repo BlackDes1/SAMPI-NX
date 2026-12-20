@@ -595,3 +595,7 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
     issue: it crashes right after a save is loaded (Data Abort in `mono_method_get_vtable_slot`, interpreter); the old
     12-04 standard NRO does the same, so not a regression. Turbo (Automatic/Classic) is required to play.
   - Builder end-to-end verified on hardware (Automatic = JIT): 53.9 FPS median.
+- Builder session (2026-12-20): the builder makes only the JIT turbo build (best FPS). Removed: Turbo option, "Off"
+  (plain launcher, crashes in game) and the classic interpreter modes; the tools are required (checked before
+  copying); a failed turbo build removes `smapi_nx.nro`; no `smapi_nx.standard.nro` copy any more (an old one is
+  deleted). Builder end-to-end test passed (13 min). `jit-experimental` merged into `main` (fast-forward).
