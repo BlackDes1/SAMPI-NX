@@ -181,7 +181,7 @@ if (-not $NoIcon) {
 Progress 45
 
 Step '5/5 Turbo'
-if ($Turbo -eq 'off') { Info '  skipped' }
+if ($Turbo -eq 'off') { Info '  skipped'; Remove-Item (Join-Path $A 'jit') -ErrorAction SilentlyContinue }
 else {
   $t = Test-Tools
   Info "  $($t.text)"
@@ -189,20 +189,24 @@ else {
     Info '  Turbo needs WSL + devkitPro: press "Install tools". The standard launcher is kept (slower).'
   } else {
     $llvm = switch ($Turbo) { 'llvm' { 1 } 'fast' { 0 } default { if ($t.mem -ge 7000) { 1 } else { 0 } } }
-    Info $(if ($llvm) { '  LLVM: on (best performance, 20-40 min)' } else { '  LLVM: off (quicker build, 5-10 min)' })
+    $jit = if ($Turbo -eq 'auto') { 1 } else { 0 }  # auto: ARM64 JIT mode (fastest); llvm/fast: classic interpreter mode
+    Info $(if ($jit) { "  Mode: JIT (fastest), LLVM for the framework: $(if ($llvm) { 'on' } else { 'off' }) (10-20 min)" } elseif ($llvm) { '  LLVM: on (20-40 min)' } else { '  LLVM: off (quicker build, 5-10 min)' })
     if ($Target.Length -ge 2 -and $Target[1] -eq ':') { Mount-Drive $Target }
     $sd = ToWsl $A; $kitw = ToWsl $Kit
     $iconw = if ($icon) { ToWsl $icon } else { '' }
     $jobs = if ($llvm) { 3 } else { [Math]::Max(1, $t.cpus) }
-    $cmd = "export TURBO_LLVM=$llvm TURBO_JOBS=$jobs" + $(if ($iconw) { " TURBO_ICON='$iconw'" } else { '' }) + "; bash '$kitw/build_turbo.sh' '$sd'"
+    $cmd = "export TURBO_LLVM=$llvm TURBO_JIT=$jit TURBO_JOBS=$jobs" + $(if ($iconw) { " TURBO_ICON='$iconw'" } else { '' }) + "; bash '$kitw/build_turbo.sh' '$sd'"
     $count = 0
+    # a crashing compiler writes to stderr; with 'Stop' that would silently end the whole builder
+    $ErrorActionPreference = 'Continue'
     & wsl.exe -d $script:Distro -u root -- bash -c $cmd 2>&1 | % {
       $l = $_ -replace "`0", ''
       if ($l -match '^== compiling (\d+)') { $script:total = [int]$Matches[1] }
       if ($l -match '^  (ok|skip) ') { $count++; if ($script:total) { Progress (45 + [int](50 * $count / $script:total)) } }
       Info $l
     }
-    if ($LASTEXITCODE -ne 0) { Info '  Turbo build failed, the standard launcher is kept' }
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -ne 0) { Info '  Turbo build failed, the standard launcher is kept'; Remove-Item (Join-Path $A 'jit') -ErrorAction SilentlyContinue }
   }
 }
 Progress 100

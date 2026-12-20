@@ -94,9 +94,9 @@ $opt.Controls.Add($lt)
 $turbo = New-Object Windows.Forms.ComboBox
 $turbo.DropDownStyle = 'DropDownList'; $turbo.Location = New-Object Drawing.Point(64, 50); $turbo.Width = 630
 $turboItems = @(
-  @('auto', 'Automatic – native code, LLVM if there is enough RAM (recommended)'),
-  @('llvm', 'LLVM – fastest game (~60 FPS), build 20–40 min, 8 GB RAM'),
-  @('fast', 'Quick – native code without LLVM (~48 FPS), build 5–10 min'),
+  @('auto', 'Automatic – JIT mode, fastest game, build 10–20 min (recommended)'),
+  @('llvm', 'Classic LLVM – interpreter mode, build 20–40 min, 8 GB RAM'),
+  @('fast', 'Classic quick – interpreter mode without LLVM, build 5–10 min'),
   @('off', 'Off – standard launcher only, no tools needed (much slower)'))
 $turboItems | % { [void]$turbo.Items.Add($_[1]) }
 $turbo.SelectedIndex = 0

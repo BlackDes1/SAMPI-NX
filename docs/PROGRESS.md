@@ -563,3 +563,22 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
     build kept as `smapi_nx.interp.nro` (to go back: delete `jit`, rename the NRO back).
   - Next: LLVM for the JIT build needs the same struct calling convention as mono's JIT (or LLVM only for
     assemblies that JIT code never calls with float structs).
+- JIT session 4 (2026-12-20, hardware): **LLVM back for the code JIT never calls with float structs.**
+  - Mixed turbo (`wsl/turbo_jit_mix*.sh`): LLVM objects for some assemblies, plain hybrid for the rest. Results on the
+    same farm (handheld, stock clock, 5 min each, no crash):
+
+    | Build | FPS median | update | draw |
+    |---|---|---|---|
+    | 12-16 baseline (interpreter) | 33.5 | 10.2 ms | 19.6 ms |
+    | interpreter + LLVM + CPU boost | 39.4 | 8.3 ms | 16.3 ms |
+    | JIT, no LLVM | 44.1 | 7.3 ms | 15.2 ms |
+    | JIT + LLVM framework (System*, Microsoft.*) | 50.0 | 6.4 ms | 13.5 ms |
+    | **JIT + LLVM framework + MonoGame + xTile (mix2)** | **55.0 (40–60)** | **5.8 ms** | **12.3 ms** |
+    | mix2 + Netcode/GameData/SMAPI LLVM (mix3) | 51.7 | – | – |
+
+    mix2 is the best build (title 49 s, save load 26 s). Game, mods, Netcode and SMAPI stay non-LLVM (struct ABI).
+  - `turbo/build_turbo.sh`: `TURBO_JIT=1` → `--aot=hybrid`, LLVM only for `^(System|Microsoft.Win32|Microsoft.CSharp|
+    Microsoft.VisualBasic|MonoGame|xTile)`, writes the `jit` marker; LLVM bin dir symlinked when the kit path has spaces;
+    all settings exported to the parallel `compile` workers; compiler stderr merged into stdout.
+  - Builder: Turbo "Automatic" = JIT mode (default). Fixed: the builder ended silently mid-build when a compiler
+    crashed (SAAT.API segfaults; stderr + `$ErrorActionPreference='Stop'`). The crashing assembly is now skipped.

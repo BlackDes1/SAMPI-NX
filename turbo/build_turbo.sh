@@ -53,35 +53,41 @@ export MONO_PATH="$LIB:$FW:$W/ref:$W/mods"
 echo "== compiling $(wc -l < "$W/list") assemblies to native code ($(nproc) at a time)"
 # larger inline limit (IL bytes; Mono's LLVM AOT default is 30): small MonoGame/Netcode helpers get inlined into game code
 export MONO_INLINELIMIT=${TURBO_INLINELIMIT:-48}
+# mono's --aot option parser splits at spaces: give the LLVM tools a path without spaces (kit folders often have some)
+LLVMBIN=${TURBO_LLVM_DIR:-$KIT/bin}; case "$LLVMBIN" in *" "*) ln -sfn "$LLVMBIN" /tmp/smapinx-llvm-bin; LLVMBIN=/tmp/smapinx-llvm-bin;; esac
+AOTMODE=${TURBO_AOTMODE:-full,interp}; [ "$TURBO_JIT" = 1 ] && AOTMODE=${TURBO_AOTMODE:-hybrid}
 compile() {
   f=${1%%|*}; opts=${1#*|}; n=$(basename "$f" .dll); n=${n// /_}
   if [ "$TURBO_RESUME" = 1 ] && [ -f "$W/obj/$n.o" ]; then echo "  ok   $n (kept)"; return; fi
   mkdir -p "$W/tmp-$n"
   llvm=""
   # TURBO_LLVM=1: LLVM code generation (needs the LLVM cross compiler with opt/llc in TURBO_LLVM_DIR or $KIT/bin)
-  if [ "$TURBO_LLVM" = 1 ] && ! echo ",$TURBO_LLVM_EXCLUDE," | grep -q ",$n,"; then
-    LD=${TURBO_LLVM_DIR:-$KIT/bin}
+  # TURBO_JIT=1: LLVM only where JIT code can call it safely (framework, MonoGame, xTile); LLVM and mono's JIT pass float
+  # structs (Vector2) differently, so JIT-compiled Harmony replacements must not call LLVM code of the game or mods
+  jitllvm=1; [ "$TURBO_JIT" = 1 ] && ! [[ "$n" =~ ^(System|Microsoft\.Win32|Microsoft\.CSharp|Microsoft\.VisualBasic|MonoGame|xTile) ]] && jitllvm=0
+  if [ "$TURBO_LLVM" = 1 ] && [ $jitllvm = 1 ] && ! echo ",$TURBO_LLVM_EXCLUDE," | grep -q ",$n,"; then
+    LD=$LLVMBIN
     llvm="llvm,llvm-path=$LD,llvm-outfile=$W/obj/$n-llvm.o,llvmllc=-mcpu=cortex-a57,"
   fi
   AOTC="${TURBO_LLVM_DIR:-$KIT/bin}/mono-aot-cross"
   # without LLVM use the plain cross compiler when the kit has it (the proven pair)
   [ -z "$llvm" ] && [ -x "$AOTC.nollvm" ] && AOTC="$AOTC.nollvm"
-  if "$AOTC" --aot=${TURBO_AOTMODE:-full,interp},static,$llvm$opts,tool-prefix=aarch64-none-elf-,outfile="$W/obj/$n.o",temp-path="$W/tmp-$n" "$f" > "$W/log/$n.log" 2>&1; then
+  if "$AOTC" --aot=$AOTMODE,static,$llvm$opts,tool-prefix=aarch64-none-elf-,outfile="$W/obj/$n.o",temp-path="$W/tmp-$n" "$f" > "$W/log/$n.log" 2>&1; then
     aarch64-none-elf-strip --strip-debug "$W/obj/$n.o"; [ -f "$W/obj/$n-llvm.o" ] && aarch64-none-elf-strip --strip-debug "$W/obj/$n-llvm.o"; echo "  ok   $n"
   else
-    rm -f "$W/obj/$n.o" "$W/obj/$n-llvm.o"; echo "  skip $n (stays interpreted, see $W/log/$n.log)"
+    rm -f "$W/obj/$n.o" "$W/obj/$n-llvm.o"; echo "  skip $n (stays interpreted: $(grep -i -m1 -E "error|cannot|can not|failed|not found" "$W/log/$n.log" | cut -c1-160))"
   fi
   rm -rf "$W/tmp-$n"
 }
-export -f compile; export W KIT TURBO_LLVM TURBO_LLVM_DIR TURBO_LLVM_EXCLUDE TURBO_RESUME LD_LIBRARY_PATH
+export -f compile; export W KIT TURBO_LLVM TURBO_LLVM_DIR TURBO_LLVM_EXCLUDE TURBO_RESUME LD_LIBRARY_PATH TURBO_JIT AOTMODE LLVMBIN
 if [ "$TURBO_LLVM" = 1 ]; then
   # LLVM needs up to ~5 GB for the biggest assemblies: those one at a time, the rest in parallel
   : > "$W/list.big"; : > "$W/list.small"
   while IFS= read -r l; do f=${l%%|*}; if [ "$(stat -c %s "$f")" -gt 1500000 ]; then echo "$l" >> "$W/list.big"; else echo "$l" >> "$W/list.small"; fi; done < "$W/list"
-  tr '\n' '\0' < "$W/list.big" | xargs -0 -P 1 -I{} bash -c 'compile "$@"' _ {}
-  tr '\n' '\0' < "$W/list.small" | xargs -0 -P "${TURBO_JOBS:-4}" -I{} bash -c 'compile "$@"' _ {}
+  tr '\n' '\0' < "$W/list.big" | xargs -0 -P 1 -I{} bash -c 'compile "$@"' _ {} 2>&1
+  tr '\n' '\0' < "$W/list.small" | xargs -0 -P "${TURBO_JOBS:-4}" -I{} bash -c 'compile "$@"' _ {} 2>&1
 else
-  tr '\n' '\0' < "$W/list" | xargs -0 -P "${TURBO_JOBS:-$(nproc)}" -I{} bash -c 'compile "$@"' _ {}
+  tr '\n' '\0' < "$W/list" | xargs -0 -P "${TURBO_JOBS:-$(nproc)}" -I{} bash -c 'compile "$@"' _ {} 2>&1
 fi
 
 echo "== linking"
@@ -93,6 +99,8 @@ aarch64-none-elf-gcc -specs="$DEVKITPRO/libnx/switch.specs" -march=armv8-a+crc+c
   -Wl,--wrap=socket -Wl,--wrap=threadCreate -o "$W/smapi_nx.elf" "$KIT/base.o" "$W/obj/"*.o "$W/aot_register.o" \
   -L"$DEVKITPRO/libnx/lib" -lnx -lm -lstdc++ -pthread
 elf2nro "$W/smapi_nx.elf" "$W/smapi_nx.nro" --icon="$TURBO_ICON" --nacp="$KIT/smapi_nx.nacp" >/dev/null
+# launcher mode marker: /switch/smapi-nx/jit selects the ARM64 JIT runtime mode (hybrid images need it, full images must not have it)
+if [ -z "$TURBO_OUT" ]; then if [ "$TURBO_JIT" = 1 ]; then : > "$SD/jit"; else rm -f "$SD/jit"; fi; fi
 if [ -n "$TURBO_OUT" ]; then
   cp "$W/smapi_nx.nro" "$TURBO_OUT"
 else

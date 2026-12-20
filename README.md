@@ -8,14 +8,19 @@ SMAPI-NX runs the **PC version** of Stardew Valley 1.6.15 with [SMAPI](https://g
 
 ## Status (experimental)
 
-Measured on real hardware (Switch, handheld, stock clocks), 38 C# mods + 14 content packs, LLVM turbo:
+Measured on real hardware (Switch, handheld, stock clocks), 38 C# mods + 14 content packs, fresh farm full of weeds and stones (the hardest case), builder "Automatic" (JIT mode):
+
+| Build | FPS (median) | Update / draw |
+|---|---|---|
+| **JIT mode (Automatic, current)** | **~54–55 FPS** (40–60) | 5.8–6.1 ms / 12.3 ms |
+| Classic LLVM (interpreter for Harmony patches) | ~39 FPS | 8.3 ms / 16.3 ms |
+| Earlier baseline | ~34 FPS | 10.2 ms / 19.6 ms |
 
 | | |
 |---|---|
-| Established farm (few objects on screen) | ~59 FPS |
-| Fresh farm full of weeds and stones | ~36 FPS (draw-bound, being worked on) |
-| Start → title screen | ~1.5–3 min (about 50 s is the Homebrew loader reading the large NRO) |
-| Loading a save | ~30–50 s (the first load after start is the slowest) |
+| Established farm (few objects on screen) | ~59–60 FPS |
+| Start → title screen | ~50 s after the Homebrew loader has read the NRO (reading the 380 MB NRO adds 1–2 min) |
+| Loading a save | ~26 s |
 
 What works: SMAPI mod loading, events, content API and Harmony patches; **saving and loading (also with SpaceCore)**; sound; controller; docked and handheld; a loading screen that shows which mod is loading.
 
@@ -62,9 +67,9 @@ Turbo modes (turbo = the game, SMAPI and your mods are compiled to native ARM co
 
 | Mode | Speed in game | Build time | When to use |
 |---|---|---|---|
-| **Automatic** (recommended) | best your PC can do | | Picks LLVM if your PC has enough RAM, else Quick |
-| LLVM | fastest | 30–40 min | 8 GB+ RAM |
-| Quick | ~20 % slower than LLVM | 5–10 min | weaker PCs, quick tests |
+| **Automatic** (recommended) | fastest (~55 FPS on a busy farm) | 10–20 min | ARM64 JIT mode: Harmony patches run as native code; LLVM for the .NET framework, MonoGame and xTile if your PC has 7 GB+ RAM |
+| Classic LLVM | ~30 % slower | 30–40 min | old interpreter mode, fallback if JIT mode causes problems |
+| Classic quick | ~40 % slower | 5–10 min | weaker PCs, quick tests |
 | Off | much slower | none | no tools needed; only for testing |
 
 ### 4. Install the tools (first time only)
@@ -110,12 +115,13 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 | "Not enough memory" / crash right at start | Start with **title takeover** (hold R while starting a game), not from the album. |
 | Save does not load / endless loading screen | Send `/switch/smapi-nx/game/smapi-nx-boot.txt` and `/switch/smapi-nx/home/.config/StardewValley/ErrorLogs/SMAPI-latest.txt` with your issue. Back up `/switch/smapi-nx/home/.config/StardewValley/Saves` before updates. |
 | Builder says *Turbo build failed* | The game still works with the standard launcher, only slower. Check the log in the builder window; often WSL needs a restart or more RAM. |
+| Crashes in JIT mode (Automatic) | Rebuild with **Classic LLVM**, or delete `/switch/smapi-nx/jit` and use the standard launcher. Please report the crash with `smapi-nx-boot.txt`. |
 | A mod is missing in game | Check that it is **extracted** (no `.zip`) and that its `manifest.json` is directly inside its own folder in `Mods`. |
 | A mod does not work | See [docs/MOD_COMPATIBILITY.md](docs/MOD_COMPATIBILITY.md). |
 
 ## How it works
 
-- `native/launcher`: the NRO. It contains the mono-nx runtime (mixed AOT + interpreter) and SDL2/OpenGL (Mesa nouveau)/OpenAL ports. It also has a Harmony "interpreter detour", which makes Harmony patches work without a JIT.
+- `native/launcher`: the NRO. It contains the mono-nx runtime (AOT + ARM64 JIT when `/switch/smapi-nx/jit` exists, else AOT + interpreter; JIT support from [zxkzxx/mono-nx](https://github.com/zxkzxx/SVPC-NX)) and SDL2/OpenGL (Mesa nouveau)/OpenAL ports. It also has a Harmony "interpreter detour", which makes Harmony patches work in interpreter mode; in JIT mode patched methods are compiled natively.
 - `runtime/SmapiNx.Boot`: boots the PC game on the Switch. It handles the window and docked mode, controller mapping, XmlSerializer start-up speed and frame-hitch diagnostics, and then starts SMAPI.
 - `smapi/`: a SMAPI 4.5.2 fork. The changes are marked `SMAPI-NX` and built with `-p:SmapiForSwitch=true`. They include start-up timing, content and event performance, the loading screen, and AOT-friendly assembly rewriting.
 - `turbo/`: the turbo build. It compiles assemblies with `mono-aot-cross` (optionally LLVM) and links them with the pre-built launcher (`base.o`).

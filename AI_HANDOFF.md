@@ -49,6 +49,21 @@ buttons, screenshots, file read/write) and **sys-ftpd**. If you rebuild this:
 - Full LLVM build: ~33 min, needs ~7 GB RAM in WSL (`TURBO_JOBS=3`). Resume builds (`TURBO_RESUME=1`) reuse objects.
 - A Boot-only change needs no turbo rebuild (Boot is interpreted).
 
+## 5a. State (2026-12-20) – ARM64 JIT mode
+
+- `/switch/smapi-nx/jit` present → launcher uses `MONO_AOT_MODE_NORMAL` + ARM64 JIT (zxkzxx `patch_jit.py`), env
+  `SMAPINX_JIT=1`. Harmony replacements are JIT-compiled and AOT slots retargeted (`wsl/patch_runtime.py` patches 15–17).
+- **LLVM/JIT struct ABI mismatch:** LLVM-AOT code and mono's JIT pass float structs (Vector2, Nullable<Vector2>)
+  differently → JIT replacements calling LLVM game code crash. Rule: in JIT mode LLVM only for
+  `System*|Microsoft.Win32|Microsoft.CSharp|Microsoft.VisualBasic|MonoGame|xTile`; game, mods, Netcode, SMAPI non-LLVM
+  (`turbo/build_turbo.sh`, `TURBO_JIT=1`, `--aot=hybrid`).
+- Builder "Automatic" = JIT mode (verified end-to-end on hardware 2026-12-20: 53.9 FPS median, 5 min, no crash).
+- Best measured: 55.0 FPS median on the weed-heavy fresh farm (update 5.8 ms, draw 12.3 ms); interpreter+LLVM 39.4.
+- Pitfall: a compiler segfault (SAAT.API) writes to stderr; the builder runs with `$ErrorActionPreference='Stop'`, so
+  the wsl call is wrapped in `'Continue'`. Any new native call in Build-Core needs the same care.
+- Open: long JIT stability (saving, sleeping, menus, warps), JIT pool usage (64 MB), remove diagnostic g_warnings
+  ("SMAPI-NX diag") from the runtime source, draw ~12 ms is the main cost toward 60 FPS.
+
 ## 5. State (2026-12-16)
 
 Fixed this session (hardware-verified):
