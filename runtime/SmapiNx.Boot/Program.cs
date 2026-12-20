@@ -906,6 +906,7 @@ static class Boot
 
     static void InstallNativeOriginals()
     {
+        if (Environment.GetEnvironmentVariable("SMAPINX_JIT") == "1") { W("native originals: off (JIT mode compiles patched methods natively)"); return; }
         if (File.Exists("/switch/smapi-nx/game/no-native-original"))
             return;
         try

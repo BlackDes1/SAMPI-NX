@@ -803,3 +803,42 @@ smapinx_jit_redirect (MonoMethod *orig, MonoMethod *repl, int *count)
 static gboolean
 smapinx_dump_frame (MonoStackFrameInfo *frame, MonoContext *ctx, gpointer data)''',
 'SMAPI-NX: JIT mode redirect (orig')
+
+# 16. Redirected methods get no AOT code from token / vtable lookups either (vtable slots are filled through
+#     mono_aot_get_method_from_token, which only has the token): the slot then gets a trampoline → compile path → redirect.
+patch('src/mono/mono/mini/mini-runtime.c',
+'''gboolean smapinx_is_redirected (MonoMethod *m);
+gboolean
+smapinx_is_redirected (MonoMethod *m)
+{''',
+'''gboolean smapinx_any_redirected (void); // SMAPI-NX: any redirected method
+gboolean
+smapinx_any_redirected (void)
+{
+	return mono_atomic_load_i32 (&smapinx_redirected_count) != 0;
+}
+
+gboolean smapinx_is_redirected (MonoMethod *m);
+gboolean
+smapinx_is_redirected (MonoMethod *m)
+{''', 'SMAPI-NX: any redirected method')
+s = io.open('src/mono/mono/mini/aot-runtime.c', encoding='utf-8').read()
+if 'SMAPI-NX: redirected token' not in s:
+    old = '''mono_aot_get_method_from_token (MonoImage *image, guint32 token, MonoError *error)
+{'''
+    new = old + '''
+	{ // SMAPI-NX: redirected token
+		extern gboolean smapinx_any_redirected (void);
+		extern gboolean smapinx_is_redirected (MonoMethod *m);
+		if (smapinx_any_redirected () && mono_metadata_token_table (token) == MONO_TABLE_METHOD) {
+			ERROR_DECL (rerr);
+			MonoMethod *rm = mono_get_method_checked (image, token, NULL, NULL, rerr);
+			mono_error_cleanup (rerr);
+			if (rm && smapinx_is_redirected (rm))
+				return NULL;
+		}
+	}'''
+    assert s.count(old) >= 1, 'from_token not found'
+    s = s.replace(old, new)  # both definitions (with and without DISABLE_AOT)
+    io.open('src/mono/mono/mini/aot-runtime.c', 'w', encoding='utf-8').write(s)
+    print('patched: aot-runtime.c (redirected token)')

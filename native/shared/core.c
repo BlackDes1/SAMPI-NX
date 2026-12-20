@@ -156,8 +156,7 @@ void fatal_error(const char *message)
 
 void on_mono_log(const char *log_domain, const char *log_level, const char *message, mono_bool fatal, void *user_data)
 {
-    if (g_config.mono_runtime_logging)
-        io_debugf("%s %s %s", log_domain, log_level, message);
+    io_debugf("%s %s %s", log_domain, log_level, message); // level filtered by mono_trace_set_level_string
 
     if (fatal)
     {
@@ -340,12 +339,10 @@ bool application_initialize(const char* configFile)
 
 void application_configure_mono()
 {
-    if (g_config.mono_runtime_logging)
-    {
-        mono_trace_set_log_handler(on_mono_log, NULL);
-        mono_trace_set_mask_string("all");
-        mono_trace_set_level_string("debug");
-    }
+    // SMAPI-NX: always log mono warnings, errors and fatal messages (otherwise a fatal error ends the process silently)
+    mono_trace_set_log_handler(on_mono_log, NULL);
+    mono_trace_set_mask_string("all");
+    mono_trace_set_level_string(g_config.mono_runtime_logging ? "debug" : "warning");
 
 #if !DLSHIM_DISABLE
     mono_dl_fallback_register(dlshim_loadLibrary, dlshim_getSymbol, dlshim_closeLibrary, NULL);

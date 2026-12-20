@@ -540,3 +540,14 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
   - JIT without verbose logging: process ends silently right after "Created single JIT pool" (no crash report) → likely a
     race/timing problem in early JIT use. Open.
   - The console was restored to the interpreter NRO.
+- JIT session 2 (2026-12-20, hardware):
+  - Silent exits were fatal mono errors without a log handler: `native/shared/core.c` now always logs mono warnings.
+  - Vtable slots are filled through `mono_aot_get_method_from_token` (token only) → runtime patch 16 makes redirected
+    methods return no AOT code there too. With it, all Harmony redirects work (CreateWindow, Present, …).
+  - Boot: "native originals" off in JIT mode (`SMAPINX_JIT`), the JIT compiles patched bodies natively.
+  - JIT mode reaches the title (52 s), loads the save (26–31 s) and plays: first sample **56.6 FPS, update 3.5 ms,
+    draw 13.6 ms** (interpreter: ~39 FPS, update 8.3 ms, draw 16.3 ms on the same farm).
+  - Crash ~10 s in game: `GameLocation.isCollidingPosition` (Harmony replacement, JIT) → `_TestCornersTiles` (AOT) →
+    call through a null pointer (PC 0) — a delegate made in the JIT-compiled copy and invoked from AOT code. Happens
+    also after unpatching (Harmony keeps a replacement). Open; `docs/perf/jit-crash-2026-12-20.log`.
+  - Console restored to the interpreter NRO.
