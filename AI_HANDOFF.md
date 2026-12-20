@@ -63,7 +63,10 @@ buttons, screenshots, file read/write) and **sys-ftpd**. If you rebuild this:
   the wsl call is wrapped in `'Continue'`. Any new native call in Build-Core needs the same care.
 - Saving fixed (`XmlHybrid.modeDepth`, nested serializers); `StressTest.cs` (`game/stresstest`) covers warps, menu,
   sleep + save: all ok in JIT mode.
-- Standard launcher (turbo Off) crashes after a save loads (pre-existing, interpreter path; see PROGRESS JIT session 5).
+- Standard launcher (no turbo) crashes after a save loads (pre-existing, interpreter path; PROGRESS JIT session 5):
+  the builder now makes only the JIT turbo build (no Turbo option, no 'Off'/classic modes in the GUI or Build-Core);
+  tools are required and a failed turbo build removes `smapi_nx.nro`. Classic interpreter turbo still exists in
+  `turbo/build_turbo.sh` (TURBO_JIT=0) for development.
 - Open: JIT pool usage (64 MB), remove diagnostic g_warnings
   ("SMAPI-NX diag") from the runtime source, draw ~12 ms is the main cost toward 60 FPS.
 

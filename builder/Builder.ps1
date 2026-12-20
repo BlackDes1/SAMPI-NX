@@ -89,18 +89,8 @@ $cbIcon.Text = 'Use the game icon from your game files'; $cbIcon.Checked = $true
 $cbIcon.Location = New-Object Drawing.Point(12, 22); $cbIcon.AutoSize = $true
 $opt.Controls.Add($cbIcon)
 $lt = New-Object Windows.Forms.Label
-$lt.Text = 'Turbo:'; $lt.Location = New-Object Drawing.Point(12, 54); $lt.AutoSize = $true
+$lt.Text = 'Build: turbo in JIT mode (fastest, ~55 FPS), takes 10–20 minutes'; $lt.Location = New-Object Drawing.Point(12, 54); $lt.AutoSize = $true
 $opt.Controls.Add($lt)
-$turbo = New-Object Windows.Forms.ComboBox
-$turbo.DropDownStyle = 'DropDownList'; $turbo.Location = New-Object Drawing.Point(64, 50); $turbo.Width = 630
-$turboItems = @(
-  @('auto', 'Automatic – JIT mode, fastest game, build 10–20 min (recommended)'),
-  @('llvm', 'Classic LLVM – interpreter mode, build 20–40 min, 8 GB RAM'),
-  @('fast', 'Classic quick – interpreter mode without LLVM, build 5–10 min'),
-  @('off', 'Off – standard launcher only, no tools needed (much slower)'))
-$turboItems | % { [void]$turbo.Items.Add($_[1]) }
-$turbo.SelectedIndex = 0
-$opt.Controls.Add($turbo)
 $y += 106
 
 # tools
@@ -210,7 +200,7 @@ function Check-Tools {
     Set-Busy $false
     $last = ($log.Lines | ? { $_ -match '^WSL' } | Select -Last 1)
     if ($script:toolsOk) { $toolLbl.Text = '✓ ' + $last; $toolLbl.ForeColor = 'ForestGreen'; $btnTools.Text = 'Check again' }
-    else { $toolLbl.Text = 'Missing (only needed for turbo): ' + $last; $toolLbl.ForeColor = 'DarkOrange' }
+    else { $toolLbl.Text = 'Missing (required, press Install tools): ' + $last; $toolLbl.ForeColor = 'DarkOrange' }
   }
 }
 
@@ -227,7 +217,7 @@ $btn.Add_Click({
   $gp = $game[0].Text.Trim().Trim('"'); $tg = $dest[0].Text.Trim().Trim('"'); $md = $mods[0].Text.Trim().Trim('"')
   if (-not $gp -or -not (Test-Path -LiteralPath (Join-Path $gp 'Stardew Valley.dll'))) { [void][Windows.Forms.MessageBox]::Show('Please choose the folder of the PC version of Stardew Valley.', 'SMAPI-NX Builder'); return }
   if (-not $tg -or -not (Test-Path -LiteralPath $tg)) { [void][Windows.Forms.MessageBox]::Show('Please choose a target (SD card or folder).', 'SMAPI-NX Builder'); return }
-  $a = @('-Mode', 'build', '-GamePath', $gp, '-Target', $tg, '-Turbo', $turboItems[$turbo.SelectedIndex][0])
+  $a = @('-Mode', 'build', '-GamePath', $gp, '-Target', $tg)
   if ($md) { $a += @('-Mods', $md) }
   if (-not $cbIcon.Checked) { $a += '-NoIcon' }
   $log.Clear(); $stepLbl.ForeColor = 'Black'; $bar.Value = 0

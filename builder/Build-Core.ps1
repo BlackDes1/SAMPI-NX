@@ -5,11 +5,10 @@
 #   Build-Core.ps1 -Mode check
 #   Build-Core.ps1 -Mode tools                      # install WSL Ubuntu + devkitPro (downloads, asks for admin)
 #   Build-Core.ps1 -Mode build -GamePath "D:\Steam\steamapps\common\Stardew Valley" -Target E:\ [-Mods D:\Mods]
-#                  [-Turbo auto|llvm|fast|off] [-NoIcon]
+#                  [-NoIcon]
 param(
   [ValidateSet('check', 'tools', 'build')][string]$Mode = 'build',
   [string]$GamePath, [string]$Target, [string]$Mods,
-  [ValidateSet('auto', 'llvm', 'fast', 'off')][string]$Turbo = 'auto',
   [switch]$NoIcon
 )
 $ErrorActionPreference = 'Stop'
@@ -134,6 +133,9 @@ if (-not $GamePath) { $GamePath = Find-Game }
 if (-not $GamePath -or -not (Test-Path (Join-Path $GamePath 'Stardew Valley.dll'))) { Fail 'PC game not found: choose the folder that contains "Stardew Valley.dll".' }
 if (-not $Target -or -not (Test-Path $Target)) { Fail "Target not found: $Target" }
 if (-not (Test-Path (Join-Path $Payload 'smapi_nx.nro'))) { Fail "The builder is incomplete (missing $Payload). Unzip the whole package again." }
+# the game only runs with the turbo build (the plain launcher crashes after a save loads), so the tools are required
+$t = Test-Tools
+if (-not $t.ok) { Fail "The tools are missing ($($t.text)). Press ""Install tools"" first." }
 $ver = (Get-Item (Join-Path $GamePath 'Stardew Valley.dll')).VersionInfo.FileVersion
 Info "Game: $GamePath ($ver)"
 if ($ver -notlike '1.6.15*') { Info "WARNING: SMAPI-NX is tested with 1.6.15, found $ver" }
@@ -181,33 +183,29 @@ if (-not $NoIcon) {
 Progress 45
 
 Step '5/5 Turbo'
-if ($Turbo -eq 'off') { Info '  skipped'; Remove-Item (Join-Path $A 'jit') -ErrorAction SilentlyContinue }
-else {
-  $t = Test-Tools
-  Info "  $($t.text)"
-  if (-not $t.ok) {
-    Info '  Turbo needs WSL + devkitPro: press "Install tools". The standard launcher is kept (slower).'
-  } else {
-    $llvm = switch ($Turbo) { 'llvm' { 1 } 'fast' { 0 } default { if ($t.mem -ge 7000) { 1 } else { 0 } } }
-    $jit = if ($Turbo -eq 'auto') { 1 } else { 0 }  # auto: ARM64 JIT mode (fastest); llvm/fast: classic interpreter mode
-    Info $(if ($jit) { "  Mode: JIT (fastest), LLVM for the framework: $(if ($llvm) { 'on' } else { 'off' }) (10-20 min)" } elseif ($llvm) { '  LLVM: on (20-40 min)' } else { '  LLVM: off (quicker build, 5-10 min)' })
-    if ($Target.Length -ge 2 -and $Target[1] -eq ':') { Mount-Drive $Target }
-    $sd = ToWsl $A; $kitw = ToWsl $Kit
-    $iconw = if ($icon) { ToWsl $icon } else { '' }
-    $jobs = if ($llvm) { 3 } else { [Math]::Max(1, $t.cpus) }
-    $cmd = "export TURBO_LLVM=$llvm TURBO_JIT=$jit TURBO_JOBS=$jobs" + $(if ($iconw) { " TURBO_ICON='$iconw'" } else { '' }) + "; bash '$kitw/build_turbo.sh' '$sd'"
-    $count = 0
-    # a crashing compiler writes to stderr; with 'Stop' that would silently end the whole builder
-    $ErrorActionPreference = 'Continue'
-    & wsl.exe -d $script:Distro -u root -- bash -c $cmd 2>&1 | % {
-      $l = $_ -replace "`0", ''
-      if ($l -match '^== compiling (\d+)') { $script:total = [int]$Matches[1] }
-      if ($l -match '^  (ok|skip) ') { $count++; if ($script:total) { Progress (45 + [int](50 * $count / $script:total)) } }
-      Info $l
-    }
-    $ErrorActionPreference = 'Stop'
-    if ($LASTEXITCODE -ne 0) { Info '  Turbo build failed, the standard launcher is kept'; Remove-Item (Join-Path $A 'jit') -ErrorAction SilentlyContinue }
-  }
+Info "  $($t.text)"
+# ARM64 JIT mode (the fastest build); LLVM for the framework needs RAM
+$llvm = if ($t.mem -ge 7000) { 1 } else { 0 }; $jit = 1
+Info "  Mode: JIT (fastest), LLVM for the framework: $(if ($llvm) { 'on' } else { 'off (less than 7 GB RAM for WSL, ~20 % slower)' }) (10-20 min)"
+if ($Target.Length -ge 2 -and $Target[1] -eq ':') { Mount-Drive $Target }
+$sd = ToWsl $A; $kitw = ToWsl $Kit
+$iconw = if ($icon) { ToWsl $icon } else { '' }
+$jobs = if ($llvm) { 3 } else { [Math]::Max(1, $t.cpus) }
+$cmd = "export TURBO_LLVM=$llvm TURBO_JIT=$jit TURBO_JOBS=$jobs" + $(if ($iconw) { " TURBO_ICON='$iconw'" } else { '' }) + "; bash '$kitw/build_turbo.sh' '$sd'"
+$count = 0
+# a crashing compiler writes to stderr; with 'Stop' that would silently end the whole builder
+$ErrorActionPreference = 'Continue'
+& wsl.exe -d $script:Distro -u root -- bash -c $cmd 2>&1 | % {
+  $l = $_ -replace "`0", ''
+  if ($l -match '^== compiling (\d+)') { $script:total = [int]$Matches[1] }
+  if ($l -match '^  (ok|skip) ') { $count++; if ($script:total) { Progress (45 + [int](50 * $count / $script:total)) } }
+  Info $l
+}
+$ErrorActionPreference = 'Stop'
+if ($LASTEXITCODE -ne 0) {
+  # no playable launcher without turbo: remove it so a broken build is not started by mistake
+  Remove-Item (Join-Path $A 'smapi_nx.nro'), (Join-Path $A 'jit') -ErrorAction SilentlyContinue
+  Fail 'Turbo build failed (see the log above). Restart the PC (WSL) and build again.'
 }
 Progress 100
 Info ''

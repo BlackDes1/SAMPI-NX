@@ -8,12 +8,12 @@ SMAPI-NX runs the **PC version** of Stardew Valley 1.6.15 with [SMAPI](https://g
 
 ## Status (experimental)
 
-Measured on real hardware (Switch, handheld, stock clocks), 38 C# mods + 14 content packs, fresh farm full of weeds and stones (the hardest case), builder "Automatic" (JIT mode):
+Measured on real hardware (Switch, handheld, stock clocks), 38 C# mods + 14 content packs, fresh farm full of weeds and stones (the hardest case), builder build (JIT mode):
 
 | Build | FPS (median) | Update / draw |
 |---|---|---|
-| **JIT mode (Automatic, current)** | **~54–55 FPS** (40–60) | 5.8–6.1 ms / 12.3 ms |
-| Classic LLVM (interpreter for Harmony patches) | ~39 FPS | 8.3 ms / 16.3 ms |
+| **JIT mode (current builder)** | **~54–55 FPS** (40–60) | 5.8–6.1 ms / 12.3 ms |
+| Earlier interpreter mode + LLVM (removed) | ~39 FPS | 8.3 ms / 16.3 ms |
 | Earlier baseline | ~34 FPS | 10.2 ms / 19.6 ms |
 
 | | |
@@ -30,7 +30,7 @@ Known issues: lower FPS on busy maps, short hitches when a new area or menu open
 
 - A Switch with **Atmosphère** custom firmware and the Homebrew Menu (hbmenu).
 - **Stardew Valley for PC, version 1.6.15** (Steam or GOG), installed on a **Windows 10/11** PC.
-- For the fast "turbo" build: 8 GB RAM or more in the PC. The builder installs everything else it needs.
+- 8 GB RAM or more in the PC (the turbo build is required). The builder installs everything else it needs.
 - About 1.5 GB free on the SD card, plus your mods.
 
 ## Step-by-step: using the builder
@@ -47,7 +47,7 @@ Double-click **`SMAPI-NX Builder.cmd`**. A window opens. If Windows asks whether
 | **1. Stardew Valley folder** | Your PC game folder, the one that contains `Stardew Valley.dll`. Steam: right-click the game → *Manage → Browse local files*. The builder shows *"Found: version 1.6.15 ✓"* when it is right. |
 | **2. Mods folder** (optional) | The folder with your SMAPI mods. Leave empty for no mods. **Mods must be extracted** (see below) – `.zip` files are ignored. |
 | **3. Target** | Your **SD card** (e.g. `E:\`) or any empty folder that you copy to the SD card later. |
-| **4. Options → Turbo** | Leave it on **Automatic**. |
+| **4. Options** | Keep *Use the game icon* checked. |
 
 > **Important: unzip your mods first.** Mods downloaded from Nexus or elsewhere come as `.zip` files. The builder and SMAPI do **not** read `.zip` files. Extract every mod so that each mod has its own folder with a `manifest.json` inside:
 >
@@ -63,14 +63,7 @@ Double-click **`SMAPI-NX Builder.cmd`**. A window opens. If Windows asks whether
 >
 > Wrong: `Mods\ContentPatcher.zip` (not extracted) or `Mods\ContentPatcher\ContentPatcher\manifest.json` (one folder too deep). Some zips contain several mods – extract all of them into `Mods`.
 
-Turbo modes (turbo = the game, SMAPI and your mods are compiled to native ARM code on your PC):
-
-| Mode | Speed in game | Build time | When to use |
-|---|---|---|---|
-| **Automatic** (recommended) | fastest (~55 FPS on a busy farm) | 10–20 min | ARM64 JIT mode: Harmony patches run as native code; LLVM for the .NET framework, MonoGame and xTile if your PC has 7 GB+ RAM |
-| Classic LLVM | ~30 % slower | 30–40 min | old interpreter mode, fallback if JIT mode causes problems |
-| Classic quick | ~40 % slower | 5–10 min | weaker PCs, quick tests |
-| Off | – | none | **does not work at the moment**: the game crashes after loading a save. Use a turbo mode. |
+The builder makes one build only: the **turbo build in ARM64 JIT mode** (the game, SMAPI and your mods are compiled to native ARM code on your PC; Harmony patches run as native code). It takes 10–20 minutes and gives ~55 FPS on a busy farm. With 7 GB+ RAM for WSL the .NET framework, MonoGame and xTile are additionally compiled with LLVM (with less RAM the build still works, ~20 % slower). The tools (step 4) are required.
 
 ### 4. Install the tools (first time only)
 Box **5. Tools** shows whether the turbo tools are installed. If it says *Missing*, click **Install tools**:
@@ -95,7 +88,7 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 2. Run the builder again with the same settings, so the new mods get compiled too. Mods that are not compiled still work, only slower.
 
 ### Command line (instead of the window)
-`builder\Build-Core.ps1 -Mode build -GamePath "<game folder>" -Target E:\ -Mods "<mods folder>" -Turbo auto`
+`builder\Build-Core.ps1 -Mode build -GamePath "<game folder>" -Target E:\ -Mods "<mods folder>"`
 
 ### Switches (empty files you can create on the SD card)
 | File | Effect |
@@ -114,8 +107,8 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 | Black screen for ~1 minute after choosing smapi_nx | Normal: the loader reads the large NRO. |
 | "Not enough memory" / crash right at start | Start with **title takeover** (hold R while starting a game), not from the album. |
 | Save does not load / endless loading screen | Send `/switch/smapi-nx/game/smapi-nx-boot.txt` and `/switch/smapi-nx/home/.config/StardewValley/ErrorLogs/SMAPI-latest.txt` with your issue. Back up `/switch/smapi-nx/home/.config/StardewValley/Saves` before updates. |
-| Builder says *Turbo build failed* | The game still works with the standard launcher, only slower. Check the log in the builder window; often WSL needs a restart or more RAM. |
-| Crashes in JIT mode (Automatic) | Rebuild with **Classic LLVM**, or delete `/switch/smapi-nx/jit` and use the standard launcher. Please report the crash with `smapi-nx-boot.txt`. |
+| Builder says *Turbo build failed* | Restart the PC and build again. The log in the builder window shows the cause. No `smapi_nx.nro` is written then. |
+| The game crashes | Please report it with `/switch/smapi-nx/game/smapi-nx-boot.txt` and `SMAPI-latest.txt`. |
 | A mod is missing in game | Check that it is **extracted** (no `.zip`) and that its `manifest.json` is directly inside its own folder in `Mods`. |
 | A mod does not work | See [docs/MOD_COMPATIBILITY.md](docs/MOD_COMPATIBILITY.md). |
 
