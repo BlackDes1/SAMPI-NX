@@ -146,7 +146,8 @@ $G = Join-Path $A 'game'
 Step '1/5 SMAPI-NX'
 New-Item -ItemType Directory -Force $A, "$A\home\.config", "$A\home\.local\share", (Join-Path $Target 'tmp') | Out-Null
 robocopy $Payload $A /E /NFL /NDL /NJH /NJS /NP | Out-Null
-Copy-Item (Join-Path $A 'smapi_nx.nro') (Join-Path $A 'smapi_nx.standard.nro') -Force
+# the plain launcher crashes in game; drop the copy older builder versions kept (it showed up in the Homebrew Menu)
+Remove-Item (Join-Path $A 'smapi_nx.standard.nro') -ErrorAction SilentlyContinue
 Progress 10
 
 Step '2/5 Game files'
@@ -176,7 +177,6 @@ $icon = Join-Path $A 'icon.jpg'
 if (-not $NoIcon) {
   if (Make-Icon $GamePath $icon) {
     Set-Icon (Join-Path $A 'smapi_nx.nro') $icon
-    Set-Icon (Join-Path $A 'smapi_nx.standard.nro') $icon
     Info '  Icon taken from your game'
   } else { Info '  No icon found, the default icon is kept'; $icon = $null }
 } else { $icon = $null }

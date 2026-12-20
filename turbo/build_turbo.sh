@@ -105,8 +105,7 @@ if [ -n "$TURBO_OUT" ]; then
   cp "$W/smapi_nx.nro" "$TURBO_OUT"
 else
   TURBO_OUT="$SD/smapi_nx.nro"
-  if [ -f "$SD/smapi_nx.nro" ] && [ ! -f "$SD/smapi_nx.standard.nro" ]; then cp "$SD/smapi_nx.nro" "$SD/smapi_nx.standard.nro"; fi
   cp "$W/smapi_nx.nro" "$SD/smapi_nx.nro"
 fi
 echo "== done in $(( $(date +%s) - start )) s: $(ls "$W/obj" | wc -l) native modules, $(du -m "$TURBO_OUT" | cut -f1) MB -> $TURBO_OUT"
-echo "   (standard launcher kept as smapi_nx.standard.nro; rebuild after adding or updating mods)"
+echo "   (rebuild after adding or updating mods)"
