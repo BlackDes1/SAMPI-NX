@@ -528,3 +528,15 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
 - Rebuilt: runtime (mono.runtime only, CoreLib unchanged), launcher, turbo kit, turbo relink. Console not reachable → untested.
 - Test plan: 1) without `jit` file (regression: interpreter mode + boost); 2) with `jit` file: boot log "AOT: JIT mode",
   `[smapinx] jit redirect` lines in native-log, title, load save, FPS; 3) JIT pool use (64 MB limit).
+- Hardware results (2026-12-20):
+  - Interpreter mode + CPU boost: title 46 s after boot (was ~85 s), save load 25 s (was 31–41 s); boost on during load
+    via Harmony prefix on `SaveGame.getLoadEnumerator` (the load runs inside one long update, the tick check misses it).
+  - JIT mode needs `--aot=hybrid` images (full-AOT images in normal mode: Data Abort at start). Hybrid turbo:
+    `wsl/turbo_jit.sh` (work dir /root/turbo-jit, output `smapi_nx.jit.nro`, ~48 min).
+  - JIT + verbose mono logging (`runtime_logging = true`, file `/switch/smapi-nx/log-flush`): boots, Harmony redirects work
+    (`[smapinx] jit redirect` lines), SMAPI starts, then MonoGame fails: "requires ARB_framebuffer_object" = Boot's
+    `SdlGameWindow.CreateWindow` patch not applied (first call resolved through the PLT with jit_only). Fixed in runtime
+    patch 15 (no `jit_only` condition) – not yet verified.
+  - JIT without verbose logging: process ends silently right after "Created single JIT pool" (no crash report) → likely a
+    race/timing problem in early JIT use. Open.
+  - The console was restored to the interpreter NRO.

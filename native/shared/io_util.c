@@ -225,6 +225,8 @@ int io_stdio_to_udp(const char *host, int port)
 int io_stdio_to_file(const char* filename)
 {
     file_log_handle = fopen(filename, "a");
+    if (file_log_handle && access("/switch/smapi-nx/log-flush", F_OK) == 0) // SMAPI-NX: line-buffered for crash diagnosis
+        setvbuf(file_log_handle, NULL, _IOLBF, 0);
     if (!file_log_handle)
         return -1;
 

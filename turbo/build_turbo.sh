@@ -66,7 +66,7 @@ compile() {
   AOTC="${TURBO_LLVM_DIR:-$KIT/bin}/mono-aot-cross"
   # without LLVM use the plain cross compiler when the kit has it (the proven pair)
   [ -z "$llvm" ] && [ -x "$AOTC.nollvm" ] && AOTC="$AOTC.nollvm"
-  if "$AOTC" --aot=full,interp,static,$llvm$opts,tool-prefix=aarch64-none-elf-,outfile="$W/obj/$n.o",temp-path="$W/tmp-$n" "$f" > "$W/log/$n.log" 2>&1; then
+  if "$AOTC" --aot=${TURBO_AOTMODE:-full,interp},static,$llvm$opts,tool-prefix=aarch64-none-elf-,outfile="$W/obj/$n.o",temp-path="$W/tmp-$n" "$f" > "$W/log/$n.log" 2>&1; then
     aarch64-none-elf-strip --strip-debug "$W/obj/$n.o"; [ -f "$W/obj/$n-llvm.o" ] && aarch64-none-elf-strip --strip-debug "$W/obj/$n-llvm.o"; echo "  ok   $n"
   else
     rm -f "$W/obj/$n.o" "$W/obj/$n-llvm.o"; echo "  skip $n (stays interpreted, see $W/log/$n.log)"

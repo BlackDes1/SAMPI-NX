@@ -685,7 +685,7 @@ patch('src/mono/mono/mini/aot-runtime.c',
 
 patch('src/mono/mono/mini/mini-runtime.c',
 '''	if (!use_interp && mono_interp_only_classes) {''',
-'''	if (!jit_only && !use_interp && !mono_use_interpreter) { // SMAPI-NX: JIT-mode redirect
+'''	if (!use_interp && !mono_use_interpreter) { // SMAPI-NX: JIT-mode redirect (also jit_only: PLT/trampoline resolution)
 		extern gpointer smapinx_jit_redirect_code (MonoMethod *m);
 		gpointer rc = smapinx_jit_redirect_code (method);
 		if (rc)

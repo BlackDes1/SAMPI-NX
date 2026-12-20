@@ -627,7 +627,7 @@ static class Boot
         try
         {
             if (boostOff) { if (boostState != 0) { SmapiNx.Runtime.InterpDetour.SetCpuBoost(0); boostState = 0; } return; }
-            bool busy = boostAlways || lastGameMode == -1 || lastGameMode == 6;
+            bool busy = boostAlways || lastGameMode == -1 || lastGameMode == 6 || (lastGameMode == 0 && lastSubMenu.Contains("LoadGameMenu"));
             if (!busy && gameModeField != null)
             {
                 Type g1 = ((MemberInfo)gameModeField).DeclaringType;
@@ -639,6 +639,13 @@ static class Boot
             if (want != boostState) { SmapiNx.Runtime.InterpDetour.SetCpuBoost(want); boostState = want; W($"cpu boost {(busy ? "on" : "off")}"); }
         }
         catch (Exception e) { boostState = -2; W("cpu boost failed: " + e.Message); }
+    }
+
+    /// <summary>The save loads inside one long update, so the tick check never sees it: switch the boost on when it starts.</summary>
+    static void BoostOnLoad()
+    {
+        if (boostOff || boostState == -2 || boostState == 1) return;
+        try { SmapiNx.Runtime.InterpDetour.SetCpuBoost(1); boostState = 1; W("cpu boost on (save load)"); } catch { boostState = -2; }
     }
 
     static void CheckGameMode()
@@ -1087,6 +1094,13 @@ static class Boot
             InstallNativeOriginals();  // after Boot's own MonoGame patches (with native bodies those hung at startup)
             StartQuitWatcher(dir);
             StartMemoryLog();
+            try
+            {
+                var sg = game.GetType("StardewValley.SaveGame");
+                foreach (var m in sg.GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name == "getLoadEnumerator"))
+                    new Harmony("smapi-nx.boost").Patch(m, prefix: new HarmonyMethod(typeof(Boot), nameof(BoostOnLoad)));
+            }
+            catch (Exception e) { W("cpu boost load hook failed: " + e.Message); }
             if (File.Exists(Path.Combine(dir, "cctor-timing")))
                 TimeStaticInit(game);
             else if (File.Exists(Path.Combine(dir, "prewarm")))
