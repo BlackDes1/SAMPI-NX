@@ -673,3 +673,133 @@ patch('src/mono/mono/mini/aot-compiler.c',
 	else
 		g_string_append_printf (acfg->llc_args, " -relocation-model=pic");''',
 'SMAPI-NX: PIE executable on Switch')
+
+# 15. JIT mode (launcher file /switch/smapi-nx/jit sets SMAPINX_JIT=1, MONO_AOT_MODE_NORMAL; libnx JIT from patch_jit.py):
+#     a) accept the turbo's full-AOT images in normal (JIT) mode;
+#     b) smapinx_jit_redirect: Harmony replacement JIT-compiled, AOT slots / vtables retargeted to it, an already
+#        JIT-compiled original gets a branch to it; c) later compiles of the original return the replacement's code.
+patch('src/mono/mono/mini/aot-runtime.c',
+'''	if (!mono_aot_only && full_aot) {''',
+'''	if (!mono_aot_only && full_aot && !g_hasenv ("SMAPINX_JIT")) { // SMAPI-NX: JIT mode uses the full-AOT turbo images''',
+'SMAPI-NX: JIT mode uses the full-AOT')
+
+patch('src/mono/mono/mini/mini-runtime.c',
+'''	if (!use_interp && mono_interp_only_classes) {''',
+'''	if (!jit_only && !use_interp && !mono_use_interpreter) { // SMAPI-NX: JIT-mode redirect
+		extern gpointer smapinx_jit_redirect_code (MonoMethod *m);
+		gpointer rc = smapinx_jit_redirect_code (method);
+		if (rc)
+			return rc;
+	}
+	if (!use_interp && mono_interp_only_classes) {''',
+'SMAPI-NX: JIT-mode redirect')
+
+patch('src/mono/mono/mini/mini-runtime.c',
+'''static gboolean
+smapinx_dump_frame (MonoStackFrameInfo *frame, MonoContext *ctx, gpointer data)''',
+'''// SMAPI-NX: JIT mode redirect (orig -> JIT code of the Harmony replacement)
+static GHashTable *smapinx_jit_codes;
+
+gpointer smapinx_jit_redirect_code (MonoMethod *m);
+gpointer
+smapinx_jit_redirect_code (MonoMethod *m)
+{
+	gpointer res = NULL;
+	if (G_LIKELY (mono_atomic_load_i32 (&smapinx_redirected_count) == 0) || !smapinx_jit_codes)
+		return NULL;
+	mono_os_mutex_lock (&smapinx_redirected_lock);
+	res = g_hash_table_lookup (smapinx_jit_codes, m);
+	mono_os_mutex_unlock (&smapinx_redirected_lock);
+	return res;
+}
+
+static int
+smapinx_retarget_all (gpointer old_code, gpointer new_code)
+{
+	int n = smapinx_aot_retarget (old_code, new_code);
+	SmapinxRetarget r = { old_code, new_code, 0 };
+	GPtrArray *assemblies = mono_alc_get_all_loaded_assemblies ();
+	for (guint i = 0; i < assemblies->len; i++) {
+		MonoImage *image = mono_assembly_get_image_internal ((MonoAssembly*)g_ptr_array_index (assemblies, i));
+		if (!image)
+			continue;
+		mono_image_lock (image);
+		mono_internal_hash_table_apply (&image->class_cache, smapinx_retarget_class, &r);
+		mono_image_unlock (image);
+	}
+	g_ptr_array_free (assemblies, TRUE);
+	return n + r.count;
+}
+
+static void
+smapinx_write_branch (gpointer at, gpointer target)
+{
+	// ldr x16, #8 ; br x16 ; .quad target
+	guint32 *w = (guint32*)mono_codeman_enable_write_ex (at, "smapinx_jit_redirect");
+	w [0] = 0x58000050;
+	w [1] = 0xd61f0200;
+	*(gpointer*)(w + 2) = target;
+	mono_codeman_disable_write_ex (w, "smapinx_jit_redirect");
+	mono_arch_flush_icache ((guint8*)at, 16);
+}
+
+gpointer smapinx_jit_redirect (MonoMethod *orig, MonoMethod *repl, int *count);
+gpointer
+smapinx_jit_redirect (MonoMethod *orig, MonoMethod *repl, int *count)
+{
+	ERROR_DECL (error);
+	*count = 0;
+	// make sure the shared table and lock exist (same init as smapinx_aot_redirect)
+	if (!smapinx_redirected) {
+		static gint32 init_state;
+		if (mono_atomic_cas_i32 (&init_state, 1, 0) == 0) {
+			mono_os_mutex_init (&smapinx_redirected_lock);
+			smapinx_redirected = g_hash_table_new (NULL, NULL);
+			smapinx_jit_codes = g_hash_table_new (NULL, NULL);
+			mono_memory_barrier ();
+			mono_atomic_store_i32 (&init_state, 2);
+		}
+		while (mono_atomic_load_i32 (&init_state) != 2)
+			mono_thread_info_yield ();
+	}
+	if (!smapinx_jit_codes) {
+		mono_os_mutex_lock (&smapinx_redirected_lock);
+		if (!smapinx_jit_codes)
+			smapinx_jit_codes = g_hash_table_new (NULL, NULL);
+		mono_os_mutex_unlock (&smapinx_redirected_lock);
+	}
+	gpointer code = mono_jit_compile_method (repl, error);
+	if (!code || !is_ok (error)) {
+		g_warning ("SMAPI-NX: JIT redirect: replacement failed to compile: %s", mono_error_get_message (error));
+		mono_error_cleanup (error);
+		return NULL;
+	}
+	gpointer prev = smapinx_jit_redirect_code (orig);
+	gpointer aot_code = NULL, jit_code = NULL;
+	if (!prev) {
+		extern gpointer smapinx_aot_peek_method (MonoMethod *method);
+		aot_code = smapinx_aot_peek_method (orig);
+		if (!aot_code)
+			jit_code = mono_jit_find_compiled_method_with_jit_info (orig, NULL);
+	}
+	mono_os_mutex_lock (&smapinx_redirected_lock);
+	g_hash_table_insert (smapinx_redirected, orig, orig);
+	g_hash_table_insert (smapinx_jit_codes, orig, code);
+	mono_os_mutex_unlock (&smapinx_redirected_lock);
+	mono_atomic_inc_i32 (&smapinx_redirected_count);
+	if (prev && prev != code) {
+		// repatch (Harmony re-generates the replacement): slots and branches that lead to the old replacement
+		*count += smapinx_retarget_all (prev, code);
+		smapinx_write_branch (prev, code);
+	} else if (aot_code) {
+		*count += smapinx_retarget_all (aot_code, code);
+	} else if (jit_code && jit_code != code) {
+		smapinx_write_branch (jit_code, code);
+		*count += 1;
+	}
+	return code;
+}
+
+static gboolean
+smapinx_dump_frame (MonoStackFrameInfo *frame, MonoContext *ctx, gpointer data)''',
+'SMAPI-NX: JIT mode redirect (orig')

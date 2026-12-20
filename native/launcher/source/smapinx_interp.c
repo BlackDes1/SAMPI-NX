@@ -8,6 +8,7 @@
 //
 // Known limits: callers that already inlined the original keep the old body; frames currently
 // executing the original finish with the old code.
+#include <switch.h>
 #include <mono/jit/jit.h>
 #include <mono/metadata/loader.h>
 #include <mono/metadata/object.h>
@@ -106,9 +107,11 @@ extern void *mono_threads_enter_gc_unsafe_region(void **stackdata);
 extern void mono_threads_exit_gc_unsafe_region(void *cookie, void **stackdata);
 // icall InterpDetour::Pretransform(IntPtr method): compile a method for the interpreter now (background thread), so its
 // first call doesn't stall the game. Returns microseconds spent, 0 if it was already compiled, <0 on error.
+int smapinx_jit_mode = 0; // SMAPI-NX: launcher file /switch/smapi-nx/jit (main.c)
+extern void *smapinx_jit_redirect(MonoMethod *orig, MonoMethod *repl, int *count);  // runtime patch 15
 static int64_t smapinx_pretransform_unsafe(MonoMethod *m)
 {
-    if (!m)
+    if (!m || smapinx_jit_mode)
         return -1;
     InterpMethodNX *im = mono_interp_get_imethod(m);
     if (!check_layout(im, m))
@@ -151,6 +154,12 @@ static int32_t smapinx_redirect_unsafe(MonoMethod *orig, MonoMethod *repl)
 {
     if (!orig || !repl)
         return -1;
+    if (smapinx_jit_mode) {
+        int n = 0;
+        void *code = smapinx_jit_redirect(orig, repl, &n);
+        io_debugf("[smapinx] jit redirect: %s.%s -> %p, %d slots", mono_class_get_name(mono_method_get_class(orig)), mono_method_get_name(orig), code, n);
+        return code ? 0 : -5;
+    }
     InterpMethodNX *o = mono_interp_get_imethod(orig);
     InterpMethodNX *r = mono_interp_get_imethod(repl);
     if (!check_layout(o, orig) || !check_layout(r, repl)) {
@@ -223,8 +232,17 @@ extern void smapinx_png_copy(void *pixels, void *dest);
 extern void smapinx_thread_stats(int *spread, int *failed);
 extern MonoString *smapinx_interp_by_assembly(void);
 
+static void smapinx_set_cpu_boost(int32_t on)
+{
+    static int last = -1;
+    if (on == last) return;
+    last = on;
+    appletSetCpuBoostMode(on ? ApmCpuBoostMode_FastLoad : ApmCpuBoostMode_Normal);
+}
+
 void smapinx_register_icalls(void)
 {
+    mono_add_internal_call("SmapiNx.Runtime.InterpDetour::SetCpuBoost", (const void *)smapinx_set_cpu_boost);
     mono_add_internal_call("SmapiNx.Runtime.InterpDetour::DumpThreads", (const void *)smapinx_dump_threads);
     mono_add_internal_call("SmapiNx.Runtime.InterpDetour::OperationMode", (const void *)smapinx_operation_mode);
     mono_add_internal_call("SmapiNx.Runtime.InterpDetour::InterpStats", (const void *)smapinx_interp_stats);

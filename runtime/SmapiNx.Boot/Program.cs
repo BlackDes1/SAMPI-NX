@@ -615,6 +615,32 @@ static class Boot
     static readonly DateTime bootTime = DateTime.Now;
 
     /// <summary>Log game mode changes (title, loading, playing) with a time stamp: load-time measurement.</summary>
+    static int boostState = 1; // the launcher starts with boost on
+    static FieldInfo loaderField; static PropertyInfo menuProp;
+    static readonly bool boostAlways = File.Exists("/switch/smapi-nx/game/boost-always"), boostOff = File.Exists("/switch/smapi-nx/game/no-boost");
+
+    /// <summary>CPU boost (FastLoad, 1785 MHz) while the game is busy loading or saving: until the title screen,
+    /// while a save loads (game mode 6 / currentLoader) and while the save menu runs. Idea from SVPC-NX (zxkzxx).</summary>
+    static void UpdateCpuBoost()
+    {
+        if (boostState == -2) return; // icall missing (old launcher)
+        try
+        {
+            if (boostOff) { if (boostState != 0) { SmapiNx.Runtime.InterpDetour.SetCpuBoost(0); boostState = 0; } return; }
+            bool busy = boostAlways || lastGameMode == -1 || lastGameMode == 6;
+            if (!busy && gameModeField != null)
+            {
+                Type g1 = ((MemberInfo)gameModeField).DeclaringType;
+                loaderField ??= g1.GetField("currentLoader", BindingFlags.Public | BindingFlags.Static);
+                menuProp ??= g1.GetProperty("activeClickableMenu", BindingFlags.Public | BindingFlags.Static);
+                busy = loaderField?.GetValue(null) != null || menuProp?.GetValue(null)?.GetType().Name == "SaveGameMenu";
+            }
+            int want = busy ? 1 : 0;
+            if (want != boostState) { SmapiNx.Runtime.InterpDetour.SetCpuBoost(want); boostState = want; W($"cpu boost {(busy ? "on" : "off")}"); }
+        }
+        catch (Exception e) { boostState = -2; W("cpu boost failed: " + e.Message); }
+    }
+
     static void CheckGameMode()
     {
         try
@@ -909,7 +935,7 @@ static class Boot
     static void CountTick()
     {
         tickCount++;
-        if (tickCount % 15 == 0) CheckGameMode();
+        if (tickCount % 15 == 0) { CheckGameMode(); UpdateCpuBoost(); }
         CheckDockChange();
         fpsWatch ??= System.Diagnostics.Stopwatch.StartNew();
         if (fpsWatch.ElapsedMilliseconds >= 10000)

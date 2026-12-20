@@ -26,6 +26,10 @@ namespace SmapiNx.Runtime
         [MethodImpl(MethodImplOptions.InternalCall)]
         public static extern int OperationMode();
 
+        /// <summary>CPU boost mode (FastLoad) on/off (launcher icall).</summary>
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        public static extern void SetCpuBoost(int on);
+
         /// <summary>Interpreter transforms (IL compiled to interpreter code) so far, and their total time.</summary>
         [MethodImpl(MethodImplOptions.InternalCall)]
         public static extern void InterpStats(out long count, out long microseconds);

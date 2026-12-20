@@ -25,3 +25,4 @@
 - Nintendo firmware, keys or game dumps.
 - Artwork derived from the game. Upstream SMAPI's icons (`SMAPI/icon.ico`, `SMAPI/Icon.bmp`, the NuGet icon) and the smapi.io website project (`SMAPI.Web`, except `SMAPI.metadata.json`, which the build needs) were removed from this fork.
 | OunceDew-Valley (ideas, adapted code) | `smapi/src/SMAPI/Framework/Logging/LogFileManager.cs`, `smapi/src/SMAPI.Toolkit/Serialization/JsonHelper.cs` | MIT | https://github.com/DylanStrine/OunceDew-Valley |
+| SVPC-NX / zxkzxx mono-nx (`patch_jit.py`, CPU boost idea) | `wsl/patch_jit.py`, `native/launcher/source/main.c`, `runtime/SmapiNx.Boot/Program.cs` | MIT | https://github.com/zxkzxx/SVPC-NX, https://github.com/zxkzxx/mono-nx |

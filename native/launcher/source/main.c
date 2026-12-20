@@ -28,6 +28,8 @@ int main(int argc, char *argv[])
     mkdir("/tmp", 0777); // Harmony/MonoMod and the BCL expect a temp folder
     mkdir("/switch/smapi-nx/home", 0777);
     setenv("SMAPI_NX", "1", 1);
+    // CPU boost (1785 MHz) while the game starts; SmapiNx.Boot turns it off once the game is idle. File no-boost: off.
+    { FILE *nb = fopen("/switch/smapi-nx/game/no-boost", "r"); if (nb) fclose(nb); else appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad); }
     // GC: concurrent marking of the old
     // generation on the background cores (shorter pauses = fewer lag spikes). Override with MONO_GC_PARAMS.
     setenv("MONO_GC_PARAMS", "major=marksweep-conc", 0);  // (nursery-size > 4m needs aligned valloc, not on libnx)  // SMAPI-NX platform marker (SMAPI LowLevelEnvironmentUtility)
@@ -58,8 +60,17 @@ int main(int argc, char *argv[])
     if (smapinx_aot_register && access("/switch/smapi-nx/no-aot", F_OK) != 0)
     {
         int n = smapinx_aot_register();
-        mono_jit_set_aot_mode(MONO_AOT_MODE_INTERP);
-        io_debugf("AOT: mixed mode, %d precompiled modules + interpreter", n);
+        extern int smapinx_jit_mode;
+        if (access("/switch/smapi-nx/jit", F_OK) == 0) {
+            // SMAPI-NX: AOT + ARM64 JIT (libnx JIT memory, patch_jit.py from zxkzxx/mono-nx) instead of the interpreter
+            smapinx_jit_mode = 1;
+            setenv("SMAPINX_JIT", "1", 1);
+            mono_jit_set_aot_mode(MONO_AOT_MODE_NORMAL);
+            io_debugf("AOT: JIT mode, %d precompiled modules + ARM64 JIT", n);
+        } else {
+            mono_jit_set_aot_mode(MONO_AOT_MODE_INTERP);
+            io_debugf("AOT: mixed mode, %d precompiled modules + interpreter", n);
+        }
     }
     else
         mono_jit_set_aot_mode(MONO_AOT_MODE_INTERP_ONLY);

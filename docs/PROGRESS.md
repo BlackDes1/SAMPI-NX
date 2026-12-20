@@ -514,3 +514,17 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
   SMAPI `NxLocationSpread.cs`: locations without a player update every 3rd tick with 3x elapsed (`game/locspread` N, `game/no-locspread`).
   Boot: `SectionTimer.cs` (`game/sectiontimer`; never time MonoGame methods: freezes), `game/unpatch` list.
   Hardware, new farm: 33.5 -> 36.5 FPS median (update 10.2 -> 9.4 ms, draw ~18 ms unchanged). Draw is the bottleneck.
+
+## Session 15 (2026-12-20) – SVPC-NX ideas: CPU boost, ARM64 JIT (not yet tested on hardware)
+- Source: github.com/zxkzxx/SVPC-NX (MIT) and its runtime fork github.com/zxkzxx/mono-nx (`patch_jit.py`, MIT).
+- CPU boost: launcher starts with `appletSetCpuBoostMode(FastLoad)`; icall `InterpDetour.SetCpuBoost`; Boot keeps it on
+  until the title, while a save loads (`Game1.currentLoader`, game mode 6) and in `SaveGameMenu`. `game/no-boost`, `game/boost-always`.
+- ARM64 JIT: `wsl/patch_jit.py` (zxkzxx) applied to the runtime (libnx JIT RW/RX fixes, 64 MB pool). Runtime patch 15
+  (`wsl/patch_runtime.py`): full-AOT turbo images allowed in JIT mode (`SMAPINX_JIT`), `smapinx_jit_redirect` (Harmony
+  replacement JIT-compiled; AOT GOT/PLT/vtable slots retargeted; JIT-compiled originals and old replacements get a branch),
+  later compiles of a redirected method return the replacement. Launcher: file `/switch/smapi-nx/jit` → `MONO_AOT_MODE_NORMAL`.
+  Default stays the interpreter. Backups: `build/patch_runtime.py.bak-1220`, `build/main.c.bak-1220`,
+  `build/smapinx_interp.c.bak-1220`, `%LOCALAPPDATA%/smapinx/sdk-release.pre-jit`, `build/turbo-kit.bak-1220`.
+- Rebuilt: runtime (mono.runtime only, CoreLib unchanged), launcher, turbo kit, turbo relink. Console not reachable → untested.
+- Test plan: 1) without `jit` file (regression: interpreter mode + boost); 2) with `jit` file: boot log "AOT: JIT mode",
+  `[smapinx] jit redirect` lines in native-log, title, load save, FPS; 3) JIT pool use (64 MB limit).
