@@ -551,3 +551,15 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
     call through a null pointer (PC 0) — a delegate made in the JIT-compiled copy and invoked from AOT code. Happens
     also after unpatching (Harmony keeps a replacement). Open; `docs/perf/jit-crash-2026-12-20.log`.
   - Console restored to the interpreter NRO.
+- JIT session 3 (2026-12-20, hardware): **crash fixed.** Disassembly at the crash: `_TestCornersTiles` (LLVM AOT) loads
+  `invoke_impl` ([x20+24]) of its Func argument = 0. The argument was wrong, not the delegate: LLVM-AOT code and mono's
+  JIT pass struct arguments (Vector2 / Nullable<Vector2>, float HFAs) differently, so a JIT-compiled Harmony replacement
+  calling LLVM-AOT code hands over shifted arguments. Fix: JIT-mode turbo without LLVM (`wsl/turbo_jit_nollvm.sh`,
+  `TURBO_LLVM=0 TURBO_AOTMODE=hybrid`, ~3 min build, `smapi_nx.jitm.nro`). Runtime patch 17 (no inline delegate ctor
+  in JIT mode) kept as a safety measure.
+  - Result (same farm, 3 min, no crash): **median 44.1 FPS (43–58.7), update 7.3 ms, draw 15.2 ms**; title 54 s,
+    save load 31 s. Interpreter + LLVM: median 39.4 FPS, update 8.3, draw 16.3.
+  - The console now runs the JIT build (`/switch/smapi-nx/jit` + `smapi_nx.jitm.nro` as `smapi_nx.nro`); interpreter
+    build kept as `smapi_nx.interp.nro` (to go back: delete `jit`, rename the NRO back).
+  - Next: LLVM for the JIT build needs the same struct calling convention as mono's JIT (or LLVM only for
+    assemblies that JIT code never calls with float structs).

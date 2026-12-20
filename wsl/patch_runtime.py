@@ -842,3 +842,16 @@ if 'SMAPI-NX: redirected token' not in s:
     s = s.replace(old, new)  # both definitions (with and without DISABLE_AOT)
     io.open('src/mono/mono/mini/aot-runtime.c', 'w', encoding='utf-8').write(s)
     print('patched: aot-runtime.c (redirected token)')
+
+# 17. JIT mode: delegates made by JIT code with the inline ctor (handle_delegate_ctor) copy invoke_impl from a delegate
+#     trampoline info where it is still NULL; JIT callers handle that, AOT code calls [invoke_impl] directly → PC 0.
+#     In JIT mode use the regular ctor (mono_delegate_ctor sets invoke_impl to the delegate trampoline).
+import re as _re
+_p = 'src/mono/mono/mini/method-to-ir.c'
+_s = io.open(_p, encoding='utf-8').read()
+if 'SMAPI-NX: no inline delegate ctor' not in _s:
+    _m = _re.search(r'\nhandle_delegate_ctor \([^)]*\)\n\{\n', _s)
+    assert _m, 'handle_delegate_ctor not found'
+    _s = _s[:_m.end()] + '\tif (g_hasenv ("SMAPINX_JIT")) // SMAPI-NX: no inline delegate ctor (AOT callers need invoke_impl)\n\t\treturn NULL;\n' + _s[_m.end():]
+    io.open(_p, 'w', encoding='utf-8').write(_s)
+    print('patched:', _p)
