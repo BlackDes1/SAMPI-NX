@@ -70,7 +70,7 @@ Turbo modes (turbo = the game, SMAPI and your mods are compiled to native ARM co
 | **Automatic** (recommended) | fastest (~55 FPS on a busy farm) | 10–20 min | ARM64 JIT mode: Harmony patches run as native code; LLVM for the .NET framework, MonoGame and xTile if your PC has 7 GB+ RAM |
 | Classic LLVM | ~30 % slower | 30–40 min | old interpreter mode, fallback if JIT mode causes problems |
 | Classic quick | ~40 % slower | 5–10 min | weaker PCs, quick tests |
-| Off | much slower | none | no tools needed; only for testing |
+| Off | – | none | **does not work at the moment**: the game crashes after loading a save. Use a turbo mode. |
 
 ### 4. Install the tools (first time only)
 Box **5. Tools** shows whether the turbo tools are installed. If it says *Missing*, click **Install tools**:

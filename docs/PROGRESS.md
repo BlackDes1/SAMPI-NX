@@ -582,3 +582,16 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
     all settings exported to the parallel `compile` workers; compiler stderr merged into stdout.
   - Builder: Turbo "Automatic" = JIT mode (default). Fixed: the builder ended silently mid-build when a compiler
     crashed (SAAT.API segfaults; stderr + `$ErrorActionPreference='Stop'`). The crashing assembly is now skipped.
+- JIT session 5 (2026-12-20, hardware): open points.
+  - **Saving was broken (also in JIT mode with SpaceCore):** nested serializer calls (SerializableDictionary keys:
+    String/Int32) left `XmlHybrid`'s default-mode section and set the global mode back to ReflectionOnly while the outer
+    code-generated SaveGame writer was still running; the nested Friendship serializer then used the reflection writer,
+    which cannot write SpaceCore's injected `Friendship.questionsAsked`. Fix: nesting depth (`modeDepth`), the mode goes
+    back to ReflectionOnly only when the outermost section ends. Hardware: day 1 → 2 saved, the saved game loads.
+  - `StressTest.cs` (file `game/stresstest`): warps Town/Mountain/Beach/BusStop/Mine/FarmHouse, opens/closes the game
+    menu, sleeps (new day + save), 2 rounds; closes dialogue/end-of-day menus and skips events. JIT build: all 18 steps
+    ok, no crash; after reload 57 FPS median.
+  - Standard launcher (no turbo, `build/standard`) rebuilt with the current kit (`wsl/make_standard_nro2.sh`). Known
+    issue: it crashes right after a save is loaded (Data Abort in `mono_method_get_vtable_slot`, interpreter); the old
+    12-04 standard NRO does the same, so not a regression. Turbo (Automatic/Classic) is required to play.
+  - Builder end-to-end verified on hardware (Automatic = JIT): 53.9 FPS median.

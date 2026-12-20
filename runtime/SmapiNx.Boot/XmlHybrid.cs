@@ -24,6 +24,9 @@ static class XmlHybrid
     static readonly FieldInfo IsReflection = Ser.GetField("_isReflectionBasedSerializer", BindingFlags.NonPublic | BindingFlags.Instance);
     static object reflectionOnly, defaultMode;
     static readonly object modeLock = new();
+    // nesting depth of default-mode sections (under modeLock): a nested serializer call (SerializableDictionary keys)
+    // must not switch back to reflection-only while the outer code-generated writer still runs
+    static int modeDepth;
     static readonly ConditionalWeakTable<XmlSerializer, XmlSerializer> twins = new();
     static readonly ConcurrentDictionary<(Type, string), Action<object, object>> setters = new();
 
@@ -66,14 +69,14 @@ static class XmlHybrid
     {
         System.Threading.Monitor.Enter(modeLock);
         __state = true;
-        ModeProp.SetValue(null, defaultMode);
+        modeDepth++; ModeProp.SetValue(null, defaultMode);
     }
 
     static Exception CodegenFinalizer(bool __state, Exception __exception)
     {
         if (__state)
         {
-            ModeProp.SetValue(null, reflectionOnly);
+            if (--modeDepth == 0) ModeProp.SetValue(null, reflectionOnly);
             System.Threading.Monitor.Exit(modeLock);
         }
         return __exception;
@@ -272,9 +275,9 @@ static class XmlHybrid
             object viaCodegen;
             lock (modeLock)
             {
-                ModeProp.SetValue(null, defaultMode);
+                modeDepth++; ModeProp.SetValue(null, defaultMode);
                 try { using var f = System.IO.File.OpenRead(path); viaCodegen = twin.Deserialize(f); }
-                finally { ModeProp.SetValue(null, reflectionOnly); }
+                finally { if (--modeDepth == 0) ModeProp.SetValue(null, reflectionOnly); }
             }
             long tGen = sw.ElapsedMilliseconds;
             string b = WriteToString(s, viaCodegen);
@@ -300,7 +303,7 @@ static class XmlHybrid
     static bool IsReflectionBuilt(XmlSerializer s) =>
         TempAssembly.GetValue(s) == null && Primitive.GetValue(s) == null && !(bool)Typed.GetValue(s);
 
-    static readonly ConditionalWeakTable<XmlSerializer, object> needsCodegen = new();
+    static readonly ConditionalWeakTable<XmlSerializer, object> needsCodegen = new(), seenWriters = new();
     const BindingFlags AnyInst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     static bool DeserializePrefix(XmlSerializer __instance, XmlReader xmlReader, string encodingStyle, ref object __result)
@@ -325,9 +328,9 @@ static class XmlHybrid
                 lock (modeLock)
                 {
                     // the mode is checked when Deserialize runs, so it must be the default one for the whole call
-                    ModeProp.SetValue(null, defaultMode);
+                    modeDepth++; ModeProp.SetValue(null, defaultMode);
                     try { __result = twin.Deserialize(xmlReader, encodingStyle); }
-                    finally { ModeProp.SetValue(null, reflectionOnly); }
+                    finally { if (--modeDepth == 0) ModeProp.SetValue(null, reflectionOnly); }
                 }
                 Boot.Log($"XmlSerializer: code-generated read took {sw.ElapsedMilliseconds} ms");
                 return false;
@@ -346,7 +349,7 @@ static class XmlHybrid
         {
             if (twins.TryGetValue(inst, out XmlSerializer twin))
                 return twin;
-            ModeProp.SetValue(null, defaultMode);
+            modeDepth++; ModeProp.SetValue(null, defaultMode);
             try
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -359,7 +362,7 @@ static class XmlHybrid
                 Boot.Log($"XmlSerializer: built code-generated twin for {mapping?.TypeFullName ?? root.FullName} in {sw.ElapsedMilliseconds} ms");
                 return twin;
             }
-            finally { ModeProp.SetValue(null, reflectionOnly); }
+            finally { if (--modeDepth == 0) ModeProp.SetValue(null, reflectionOnly); }
         }
     }
 
@@ -434,12 +437,20 @@ static class XmlHybrid
 
     static bool SerializePrefix(XmlSerializer __instance, XmlWriter xmlWriter, object o, XmlSerializerNamespaces namespaces, string encodingStyle, string id)
     {
-        if (!IsReflectionBuilt(__instance))
+        // DeserializePrefix switches code-generated serializers to reflection reading; their writes would then use the
+        // reflection writer too, which fails on members added by mods (SpaceCore's Friendship.questionsAsked)
+        bool refl = (bool)IsReflection.GetValue(__instance);
+        if (!seenWriters.TryGetValue(__instance, out _))
+        {
+            seenWriters.AddOrUpdate(__instance, null);
+            Boot.Log($"XmlSerializer: write {o?.GetType().Name}: reflection-built {IsReflectionBuilt(__instance)}, reflection {refl}, generated {TempAssembly.GetValue(__instance) != null}, typed {Typed.GetValue(__instance)}, mode {ModeProp.GetValue(null)}");
+        }
+        if (!IsReflectionBuilt(__instance) && !refl)
             return true;
         IsReflection.SetValue(__instance, true);
         lock (modeLock)
         {
-            ModeProp.SetValue(null, defaultMode);
+            modeDepth++; ModeProp.SetValue(null, defaultMode);
             try
             {
                 if (!twins.TryGetValue(__instance, out XmlSerializer twin))
@@ -463,7 +474,7 @@ static class XmlHybrid
                 }
                 twin.Serialize(xmlWriter, o, namespaces, encodingStyle, id);
             }
-            finally { ModeProp.SetValue(null, reflectionOnly); }
+            finally { if (--modeDepth == 0) ModeProp.SetValue(null, reflectionOnly); }
         }
         return false;
     }

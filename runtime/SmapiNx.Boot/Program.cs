@@ -705,6 +705,7 @@ static class Boot
             }
             string name = mode switch { 0 => "title", 3 => "playing", 6 => "loading", _ => mode.ToString() };
             W($"game mode: {name} ({(DateTime.Now - bootTime).TotalSeconds:0} s since boot)");
+            if (mode == 3) StressTest.MaybeInstall(W);
             if (mode == 3 && !sectionTimerOn && File.Exists("/switch/smapi-nx/game/sectiontimer"))
             {
                 sectionTimerOn = true;
@@ -945,6 +946,7 @@ static class Boot
         tickCount++;
         if (tickCount % 15 == 0) { CheckGameMode(); UpdateCpuBoost(); }
         CheckDockChange();
+        StressTest.Tick(W);
         fpsWatch ??= System.Diagnostics.Stopwatch.StartNew();
         if (fpsWatch.ElapsedMilliseconds >= 10000)
         {

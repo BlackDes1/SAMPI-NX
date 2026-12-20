@@ -61,7 +61,10 @@ buttons, screenshots, file read/write) and **sys-ftpd**. If you rebuild this:
 - Best measured: 55.0 FPS median on the weed-heavy fresh farm (update 5.8 ms, draw 12.3 ms); interpreter+LLVM 39.4.
 - Pitfall: a compiler segfault (SAAT.API) writes to stderr; the builder runs with `$ErrorActionPreference='Stop'`, so
   the wsl call is wrapped in `'Continue'`. Any new native call in Build-Core needs the same care.
-- Open: long JIT stability (saving, sleeping, menus, warps), JIT pool usage (64 MB), remove diagnostic g_warnings
+- Saving fixed (`XmlHybrid.modeDepth`, nested serializers); `StressTest.cs` (`game/stresstest`) covers warps, menu,
+  sleep + save: all ok in JIT mode.
+- Standard launcher (turbo Off) crashes after a save loads (pre-existing, interpreter path; see PROGRESS JIT session 5).
+- Open: JIT pool usage (64 MB), remove diagnostic g_warnings
   ("SMAPI-NX diag") from the runtime source, draw ~12 ms is the main cost toward 60 FPS.
 
 ## 5. State (2026-12-16)
