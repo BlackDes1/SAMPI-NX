@@ -639,3 +639,7 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
   - Diagnostics: `game/slowcalls` (`SlowCalls.cs`). `File.Copy` isn't implemented on the console; file times of open files
     can't be read. Stress test: festival days and forced closing of dialogues need `dialogueUp = false` outside events.
   - Open: SpaceCore entry still 5 s (2.7 s before its patches unexplained), asset loading ~5 s of the save load.
+- Loading screen (2026-12-23, hardware): new "clean sky" design in `NxLoadingScreen.cs` (chosen by the user from five): smooth
+  sky, drifting clouds (Minigames/Clouds), soft logo shadow, text without a panel, gold bar. The logo was cut 2 px short
+  (398 of 400) and shows without the plank ends beside the ropes (`LogoParts`). A new SMAPI DLL needs a full builder run,
+  since the mods' AOT code depends on its MVID. The HOME tile (forwarder) keeps the icon the NRO had when it was made.

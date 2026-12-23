@@ -35,13 +35,25 @@ internal static class NxLoadingScreen
     private static bool Drawing, AssetsLoaded;
 
     private static ContentManager? Content;
-    private static Texture2D? Logo, Cursors, Junimo, Pixel;
+    private static Texture2D? Logo, Clouds, Junimo, Pixel, Sky;
     private static SpriteFont? Font;
     private static SpriteBatch? Batch;
 
-    private static readonly Color TextColor = new(34, 17, 34);
-    private static readonly Color DetailColor = new(86, 22, 12);
-    private static readonly Color ShadowColor = new(206, 156, 95);
+    private static readonly Color ShadowColor = new(40, 84, 160);
+
+    /// <summary>The logo (TitleButtons 400x187) without the plank ends that stick out beside the ropes.</summary>
+    private static readonly Rectangle[] LogoParts =
+    {
+        new(6, 0, 388, 187), new(0, 0, 6, 23), new(4, 23, 2, 1), new(5, 24, 1, 4),
+        new(394, 0, 6, 28), new(5, 163, 1, 4), new(0, 167, 6, 20), new(394, 163, 1, 8),
+        new(395, 167, 1, 1), new(395, 168, 2, 3), new(397, 170, 1, 1), new(394, 171, 6, 16)
+    };
+
+    /// <summary>Position on a 720p screen and source area in Minigames/Clouds.</summary>
+    private static readonly (int X, int Y, Rectangle Source)[] CloudSprites =
+    {
+        (40, 300, new(0, 468, 150, 69)), (960, 360, new(150, 445, 126, 55)), (1120, 250, new(405, 465, 70, 37)), (130, 560, new(150, 445, 126, 55))
+    };
 
 
     /*********
@@ -176,11 +188,12 @@ internal static class NxLoadingScreen
         {
             Batch?.Dispose();
             Pixel?.Dispose();
+            Sky?.Dispose();
             Content?.Unload();
             Content?.Dispose();
         }
         catch { /* best effort */ }
-        Batch = null; Pixel = null; Content = null; Logo = Cursors = Junimo = null; Font = null;
+        Batch = null; Pixel = null; Sky = null; Content = null; Logo = Clouds = Junimo = null; Font = null;
     }
 
     private static T? TryLoad<T>(string name) where T : class
@@ -201,9 +214,17 @@ internal static class NxLoadingScreen
         Batch = new SpriteBatch(device);
         Pixel = new Texture2D(device, 1, 1);
         Pixel.SetData(new[] { Color.White });
+        var sky = new Color[512];
+        for (int i = 0; i < sky.Length; i++)
+        {
+            float t = i / 511f * 2;
+            sky[i] = t < 1 ? Color.Lerp(new Color(60, 120, 232), new Color(120, 186, 250), t) : Color.Lerp(new Color(120, 186, 250), new Color(190, 228, 255), t - 1);
+        }
+        Sky = new Texture2D(device, 1, sky.Length);
+        Sky.SetData(sky);
         Content = new ContentManager(GameRunner.instance.Services, "Content");
         Logo = TryLoad<Texture2D>("Minigames/TitleButtons");
-        Cursors = TryLoad<Texture2D>("LooseSprites/Cursors");
+        Clouds = TryLoad<Texture2D>("Minigames/Clouds");
         Junimo = TryLoad<Texture2D>("Characters/Junimo");
         Font = TryLoad<SpriteFont>("Fonts/SmallFont");
         if (Font != null)
@@ -224,68 +245,61 @@ internal static class NxLoadingScreen
 
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null);
 
-        // sky (title screen colours) and a strip of grass
-        const int bands = 24;
-        for (int i = 0; i < bands; i++)
+        // sky with slowly drifting clouds
+        b.Draw(Sky, new Rectangle(0, 0, w, h), Color.White);
+        if (Clouds != null)
         {
-            Color c = Color.Lerp(new Color(64, 120, 232), new Color(156, 210, 255), i / (float)(bands - 1));
-            int y0 = h * i / bands, y1 = h * (i + 1) / bands;
-            b.Draw(Pixel, new Rectangle(0, y0, w, y1 - y0), c);
+            float cs = Math.Max(1, (float)Math.Floor(s));
+            foreach ((int x, int y, Rectangle src) in CloudSprites)
+                b.Draw(Clouds, new Vector2((int)((x + secs * 2) * s), (int)(y * s)), src, Color.White * 0.9f, 0f, Vector2.Zero, cs, SpriteEffects.None, 0f);
         }
-        int groundH = (int)(40 * s);
-        b.Draw(Pixel, new Rectangle(0, h - groundH, w, groundH), new Color(76, 140, 44));
-        b.Draw(Pixel, new Rectangle(0, h - groundH, w, Math.Max(1, (int)(6 * s))), new Color(124, 190, 64));
 
-        // game logo
-        float ls = Math.Max(1, (float)Math.Floor(2 * s));
+        // game logo with a soft shadow
         if (Logo != null)
-            b.Draw(Logo, new Vector2((int)((w - 398 * ls) / 2), (int)(24 * s)), new Rectangle(0, 0, 398, 187), Color.White, 0f, Vector2.Zero, ls, SpriteEffects.None, 0f);
+        {
+            float ls = Math.Max(1, (float)Math.Floor(2 * s));
+            var pos = new Vector2((int)((w - 400 * ls) / 2), (int)(70 * s));
+            foreach (Rectangle part in LogoParts)
+                b.Draw(Logo, pos + new Vector2(part.X + 4, part.Y + 4) * ls, part, Color.Black * 0.22f, 0f, Vector2.Zero, ls, SpriteEffects.None, 0f);
+            foreach (Rectangle part in LogoParts)
+                b.Draw(Logo, pos + new Vector2(part.X, part.Y) * ls, part, Color.White, 0f, Vector2.Zero, ls, SpriteEffects.None, 0f);
+        }
 
-        // dialogue-style panel
-        int pw = (int)(760 * s), ph = (int)(170 * s);
-        int px = (w - pw) / 2, py = (int)(h - groundH - ph - 36 * s);
-        DrawBox(b, px, py, pw, ph, 4 * s);
-
-        int margin = (int)(36 * s);
+        // what's loading
+        int bw = (int)(600 * s), bh = Math.Max(6, (int)(14 * s)), bx = (w - bw) / 2, by = (int)(640 * s);
         if (Font != null)
         {
             float fs = Math.Max(1f, s);
-            string title = Steps > 0 ? $"{Phase} ({Math.Min(Step, Steps)}/{Steps})" : Phase;
-            DrawText(b, title, new Vector2(px + margin, py + 28 * s), TextColor, fs, s);
-            string time = $"{secs:0} s";
-            float tw = Font.MeasureString(time).X * fs;
-            DrawText(b, time, new Vector2(px + pw - margin - tw, py + 28 * s), DetailColor, fs, s);
-            string detail = Fit(DetailText, (pw - 2 * margin) / fs);
-            if (detail.Length > 0)
-                b.DrawString(Font, detail, new Vector2(px + margin, py + 28 * s + Font.LineSpacing * fs + 4 * s), DetailColor, 0f, Vector2.Zero, fs, SpriteEffects.None, 0f);
+            DrawCentered(b, Fit(Steps > 0 ? $"{Phase} ({Math.Min(Step, Steps)}/{Steps})" : Phase, bw / fs), w, 494 * s, fs, s);
+            DrawCentered(b, Fit(DetailText, bw / fs), w, 528 * s, fs, s);
         }
 
         // progress bar with a walking junimo
-        int bx = px + margin, bw = pw - 2 * margin, bh = Math.Max(6, (int)(18 * s));
-        int by = (int)(py + ph - 28 * s - bh);
         int edge = Math.Max(1, (int)(3 * s));
-        b.Draw(Pixel, new Rectangle(bx - edge, by - edge, bw + 2 * edge, bh + 2 * edge), new Color(92, 46, 16));
-        b.Draw(Pixel, new Rectangle(bx, by, bw, bh), new Color(173, 120, 72));
+        b.Draw(Pixel, new Rectangle(bx - edge, by - edge, bw + 2 * edge, bh + 2 * edge), new Color(34, 66, 130));
+        b.Draw(Pixel, new Rectangle(bx, by, bw, bh), new Color(50, 96, 180));
         int fill = (int)(bw * Math.Clamp(Progress, 0f, 1f));
-        b.Draw(Pixel, new Rectangle(bx, by, fill, bh), new Color(96, 184, 48));
-        b.Draw(Pixel, new Rectangle(bx, by, fill, Math.Max(1, bh / 4)), new Color(150, 222, 88));
+        b.Draw(Pixel, new Rectangle(bx, by, fill, bh), new Color(255, 206, 74));
+        b.Draw(Pixel, new Rectangle(bx, by, fill, Math.Max(1, bh / 4)), new Color(255, 236, 150));
         if (Junimo != null)
         {
             float js = Math.Max(1, (float)Math.Floor(3 * s));
             int frame = 16 + (int)(secs * 10) % 8; // walking right
             var src = new Rectangle(frame % 8 * 16, frame / 8 * 16, 16, 16);
             float jx = Math.Clamp(bx + fill - 8 * js, bx - 4 * js, bx + bw - 12 * js);
-            float jy = by - 16 * js + 3 * js + (int)(secs * 10) % 2 * -js;
+            float jy = by - 16 * js + (int)(secs * 10) % 2 * -js;
             b.Draw(Junimo, new Vector2((int)jx, (int)jy), src, new Color(120, 220, 90), 0f, Vector2.Zero, js, SpriteEffects.None, 0f);
         }
 
         b.End();
     }
 
-    private static void DrawText(SpriteBatch b, string text, Vector2 pos, Color color, float scale, float s)
+    private static void DrawCentered(SpriteBatch b, string text, int width, float y, float scale, float s)
     {
+        if (text.Length == 0) return;
+        var pos = new Vector2((int)((width - Font!.MeasureString(text).X * scale) / 2), (int)y);
         b.DrawString(Font, text, pos + new Vector2(2 * s, 2 * s), ShadowColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-        b.DrawString(Font, text, pos, color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+        b.DrawString(Font, text, pos, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
     }
 
     private static string Fit(string text, float maxWidth)
@@ -299,29 +313,5 @@ internal static class NxLoadingScreen
             return text + "...";
         }
         catch { return ""; }
-    }
-
-    /// <summary>Nine-slice of the game's beige menu box (Cursors 384,373 18x18, 6px corners).</summary>
-    private static void DrawBox(SpriteBatch b, int x, int y, int width, int height, float scale)
-    {
-        if (Cursors == null)
-        {
-            b.Draw(Pixel, new Rectangle(x, y, width, height), new Color(255, 210, 132));
-            return;
-        }
-        const int sx = 384, sy = 373, c = 6;
-        int cs = (int)(c * scale);
-        int innerW = width - 2 * cs, innerH = height - 2 * cs;
-        Texture2D t = Cursors;
-        // centre, edges, corners
-        b.Draw(t, new Rectangle(x + cs, y + cs, innerW, innerH), new Rectangle(sx + c, sy + c, c, c), Color.White);
-        b.Draw(t, new Rectangle(x + cs, y, innerW, cs), new Rectangle(sx + c, sy, c, c), Color.White);
-        b.Draw(t, new Rectangle(x + cs, y + height - cs, innerW, cs), new Rectangle(sx + c, sy + 2 * c, c, c), Color.White);
-        b.Draw(t, new Rectangle(x, y + cs, cs, innerH), new Rectangle(sx, sy + c, c, c), Color.White);
-        b.Draw(t, new Rectangle(x + width - cs, y + cs, cs, innerH), new Rectangle(sx + 2 * c, sy + c, c, c), Color.White);
-        b.Draw(t, new Rectangle(x, y, cs, cs), new Rectangle(sx, sy, c, c), Color.White);
-        b.Draw(t, new Rectangle(x + width - cs, y, cs, cs), new Rectangle(sx + 2 * c, sy, c, c), Color.White);
-        b.Draw(t, new Rectangle(x, y + height - cs, cs, cs), new Rectangle(sx, sy + 2 * c, c, c), Color.White);
-        b.Draw(t, new Rectangle(x + width - cs, y + height - cs, cs, cs), new Rectangle(sx + 2 * c, sy + 2 * c, c, c), Color.White);
     }
 }
