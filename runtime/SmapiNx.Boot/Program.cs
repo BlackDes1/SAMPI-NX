@@ -939,6 +939,28 @@ static class Boot
         catch (Exception e) { W("native originals not installed: " + e.Message); }
     }
 
+    /// <summary>Horizon's rename() fails with EEXIST instead of replacing the target, so File.Move(overwrite: true) threw on
+    /// every save after a farm's first one ('_old' already there) and the save menu hung on "Saving...".</summary>
+    static void InstallMoveOverwrite(string dir)
+    {
+        new Harmony("smapi-nx.filemove").Patch(AccessTools.Method(typeof(File), nameof(File.Move), new[] { typeof(string), typeof(string), typeof(bool) }),
+            prefix: new HarmonyMethod(typeof(Boot), nameof(MoveOverwritePrefix)));
+        string a = Path.Combine(dir, "move-test.a"), b = Path.Combine(dir, "move-test.b");
+        File.WriteAllText(a, "new"); File.WriteAllText(b, "old");
+        File.Move(a, b, true);
+        bool ok = File.ReadAllText(b) == "new" && !File.Exists(a);
+        File.Delete(b);
+        W("file move overwrite fix: self-test " + (ok ? "ok" : "FAILED"));
+    }
+
+    static void MoveOverwritePrefix(string sourceFileName, string destFileName, bool overwrite)
+    {
+        // never delete the target unless there is a different source file to replace it
+        if (overwrite && File.Exists(sourceFileName) && File.Exists(destFileName)
+            && !string.Equals(Path.GetFullPath(sourceFileName), Path.GetFullPath(destFileName), StringComparison.OrdinalIgnoreCase))
+            File.Delete(destFileName);
+    }
+
     static string lastSubMenu = "";
     const BindingFlags AnyInst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
@@ -1076,6 +1098,7 @@ static class Boot
             try { XmlHybrid.Install(); W("XmlSerializer: hybrid (reflection read, code-generated write)"); }
             catch (Exception e) { W("XmlSerializer hybrid not installed: " + e); }
         }
+        try { InstallMoveOverwrite(dir); } catch (Exception e) { W("file move overwrite fix FAILED: " + e); }
         if (!File.Exists(Path.Combine(dir, "no-modfixes")))
         {
             try { ModFixes.Install(); } catch (Exception e) { W("mod fixes not installed: " + e); }

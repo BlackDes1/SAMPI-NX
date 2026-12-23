@@ -618,3 +618,8 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
     (title takeover), so the overlays can't show SMAPI-NX's FPS. SMAPI-NX runs normally with SaltyNX installed.
   - Remaining hitches (30–110 ms) are first-time asset loads per location (Data/Events/<Location>, tree textures,
     Data/WildTrees with Content Patcher edits) and the save screen (XmlSerializer codegen, ~4–6 s).
+- Save hang fix (2026-12-23, hardware): the second save of a farm hung on "Saving...". Horizon's `rename()` fails with
+  EEXIST when the target exists, so `File.Move(overwrite: true)` threw as soon as `<save>_old` was there; SaveGameMenu
+  never finished. Fix: Harmony prefix on `File.Move(string, string, bool)` (`Program.cs`, `InstallMoveOverwrite`) deletes
+  the target first; boot log line `file move overwrite fix: self-test ok`. Stress test: 2 sleeps + saves in a row ok.
+  Not covered: `File.Replace` and native `rename()` callers. Save backup: `test/save-backup-1223`.
