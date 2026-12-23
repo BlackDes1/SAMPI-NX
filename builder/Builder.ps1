@@ -89,7 +89,7 @@ $cbIcon.Text = 'Use the game icon from your game files'; $cbIcon.Checked = $true
 $cbIcon.Location = New-Object Drawing.Point(12, 22); $cbIcon.AutoSize = $true
 $opt.Controls.Add($cbIcon)
 $lt = New-Object Windows.Forms.Label
-$lt.Text = 'Build: turbo in JIT mode (fastest, ~55 FPS), takes 10–20 minutes'; $lt.Location = New-Object Drawing.Point(12, 54); $lt.AutoSize = $true
+$lt.Text = 'Build: turbo in JIT mode (fastest), takes 10–20 minutes'; $lt.Location = New-Object Drawing.Point(12, 54); $lt.AutoSize = $true
 $opt.Controls.Add($lt)
 $y += 106
 

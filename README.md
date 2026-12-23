@@ -8,23 +8,21 @@ SMAPI-NX runs the **PC version** of Stardew Valley 1.6.15 with [SMAPI](https://g
 
 ## Status (experimental)
 
-Measured on real hardware (Switch, handheld, stock clocks), 38 C# mods + 14 content packs, fresh farm full of weeds and stones (the hardest case), builder build (JIT mode):
-
-| Build | FPS (median) | Update / draw |
-|---|---|---|
-| **JIT mode (current builder)** | **~54–55 FPS** (40–60) | 5.8–6.1 ms / 12.3 ms |
-| Earlier interpreter mode + LLVM (removed) | ~39 FPS | 8.3 ms / 16.3 ms |
-| Earlier baseline | ~34 FPS | 10.2 ms / 19.6 ms |
+Measured on real hardware (Switch, handheld, stock clocks) with 54 mod folders (C# mods and content packs), one builder run, on a test route: Town, Mountain, Beach, Bus Stop, Mine, Farm, farmhouse, menu, sleep:
 
 | | |
 |---|---|
-| Established farm (few objects on screen) | ~59–60 FPS |
-| Start → title screen | ~50 s after the Homebrew loader has read the NRO (reading the 380 MB NRO adds 1–2 min) |
-| Loading a save | ~26 s |
+| **Places you have visited in this session** | **59–60 FPS**, 0–2 late frames per 10 s |
+| First visit to a place | 56–60 FPS, with one or two stutters of 40–110 ms |
+| Launch → title screen | ~1 min |
+| Loading a save | ~21 s |
+| Day change (saving) | the game stands still for ~8 s the first night, ~6 s after that |
+
+Your numbers depend on your mods and your farm. An earlier version ran at ~54–55 FPS on the hardest case, a fresh farm full of weeds and stones; that case was not measured again.
 
 What works: SMAPI mod loading, events, content API and Harmony patches; **saving and loading (also with SpaceCore)**; sound; controller; docked and handheld; a loading screen that shows which mod is loading.
 
-Known issues: lower FPS on busy maps, short hitches when a new area or menu opens for the first time, long start-up. Details: [docs/PROGRESS.md](docs/PROGRESS.md), measurements: [docs/perf](docs/perf).
+Known issues: short stutters when you visit a place for the first time, ~0.4 s when the menu opens for the first time, a pause at the day change, long start-up. Details: [docs/PROGRESS.md](docs/PROGRESS.md), measurements: [docs/perf](docs/perf).
 
 ## What you need
 
@@ -63,7 +61,7 @@ Double-click **`SMAPI-NX Builder.cmd`**. A window opens. If Windows asks whether
 >
 > Wrong: `Mods\ContentPatcher.zip` (not extracted) or `Mods\ContentPatcher\ContentPatcher\manifest.json` (one folder too deep). Some zips contain several mods – extract all of them into `Mods`.
 
-The builder makes one build only: the **turbo build in ARM64 JIT mode** (the game, SMAPI and your mods are compiled to native ARM code on your PC; Harmony patches run as native code). It takes 10–20 minutes and gives ~55 FPS on a busy farm. With 7 GB+ RAM for WSL the .NET framework, MonoGame and xTile are additionally compiled with LLVM (with less RAM the build still works, ~20 % slower). The tools (step 4) are required.
+The builder makes one build only: the **turbo build in ARM64 JIT mode** (the game, SMAPI and your mods are compiled to native ARM code on your PC; Harmony patches run as native code). It takes 10–20 minutes. With 7 GB+ RAM for WSL the .NET framework, MonoGame and xTile are additionally compiled with LLVM (with less RAM the build still works, ~20 % slower). The tools (step 4) are required.
 
 ### 4. Install the tools (first time only)
 Box **5. Tools** shows whether the turbo tools are installed. If it says *Missing*, click **Install tools**:
@@ -76,6 +74,7 @@ When the box shows a green ✓, continue.
 Click **Build** and wait. The progress line shows each step. The builder:
 - copies SMAPI-NX and your own game files to `\switch\smapi-nx` on the target (existing **saves are kept**);
 - makes the Homebrew Menu icon from your game;
+- prepares the code for loading and saving, and the mods that SMAPI has to adapt, so **one build is enough**;
 - compiles the turbo launcher.
 
 When it says **Done!**, eject the SD card safely.
@@ -84,8 +83,7 @@ When it says **Done!**, eject the SD card safely.
 On the Switch: **hold R** while starting any installed game (title takeover – the album/applet mode does not have enough memory), then choose **smapi_nx** in the Homebrew Menu. The first start takes a few minutes.
 
 ### After adding or updating mods
-1. Start the game once (SMAPI prepares the new mods).
-2. Run the builder again with the same settings, so the new mods get compiled too. Mods that are not compiled still work, only slower.
+Run the builder again with the same settings, so the new mods get compiled too. Mods that are not compiled still work, only slower.
 
 ### Command line (instead of the window)
 `builder\Build-Core.ps1 -Mode build -GamePath "<game folder>" -Target E:\ -Mods "<mods folder>"`
@@ -121,7 +119,7 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 - `smapi/`: a SMAPI 4.5.2 fork. The changes are marked `SMAPI-NX` and built with `-p:SmapiForSwitch=true`. They include start-up timing, content and event performance, the loading screen, and AOT-friendly assembly rewriting.
 - `turbo/`: the turbo build. It compiles assemblies with `mono-aot-cross` (optionally LLVM) and links them with the pre-built launcher (`base.o`).
 - `wsl/`: scripts that build the runtime, the AOT cross compiler and the turbo kit from source. `wsl/patch_runtime.py` holds the runtime patches.
-- `builder/`: the Windows GUI builder.
+- `builder/`: the Windows GUI builder. `tools/savecode` is its helper that generates the save code and SMAPI's adapted mods on the PC.
 - Built-in performance work: hybrid XmlSerializer (fast reading, code-generated writing; mods that add save fields such as SpaceCore are detected), SMAPI log on its own thread, unchanged JSON files are not rewritten, location updates spread over ticks, mod fixes (`runtime/SmapiNx.Boot/ModFixes.cs`).
 - `tools/nxpack`, `native/modloader`: a separate track for content packs on the *installed Switch game* (LayeredFS).
 
