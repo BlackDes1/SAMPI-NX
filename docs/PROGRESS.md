@@ -663,3 +663,7 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
     brought nothing measurable. Both removed.
   - Test tools: the stress test only runs on the save named in `game/stresstest`. `sw_tool.py run` can't see a running
     forwarder game (empty title id): always `kill` first, after a screenshot shows that nobody plays.
+- Builder paths (2026-12-23): `Find-Game` also reads Steam's folder from `HKCU\Software\Valve\Steam` (`SteamPath`) and its
+  `libraryfolders.vdf`; the window fills in `<game folder>\Mods` (a chosen or cleared field stays). Check:
+  `tools/test-builder-paths.ps1`. Fixed: with SMAPI installed on the PC, its `StardewModdingAPI.dll` replaced the Switch version.
+  `ConsoleCommands`/`SaveBackup` are skipped; the package never contained them (now also not in `t_builderpkg.ps1`).

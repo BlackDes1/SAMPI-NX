@@ -62,10 +62,13 @@ function Find-Game {
     "$env:ProgramFiles\Steam\steamapps\common\Stardew Valley",
     "${env:ProgramFiles(x86)}\GOG Galaxy\Games\Stardew Valley",
     "$env:ProgramFiles\GOG Galaxy\Games\Stardew Valley")
-  # other Steam libraries
-  $vdf = "${env:ProgramFiles(x86)}\Steam\steamapps\libraryfolders.vdf"
-  if (Test-Path $vdf) { Select-String -Path $vdf -Pattern '"path"\s+"([^"]+)"' | % { $c += ($_.Matches[0].Groups[1].Value -replace '\\\\', '\') + '\steamapps\common\Stardew Valley' } }
-  $c | ? { Test-Path (Join-Path $_ 'Stardew Valley.dll') } | Select -First 1
+  # Steam can be installed anywhere, and has more libraries on other drives
+  $steam = "$((Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath)" -replace '/', '\'
+  if ($steam) { $c += "$steam\steamapps\common\Stardew Valley" }
+  foreach ($vdf in @("$steam\steamapps\libraryfolders.vdf", "${env:ProgramFiles(x86)}\Steam\steamapps\libraryfolders.vdf")) {
+    if (Test-Path -LiteralPath $vdf) { Select-String -LiteralPath $vdf -Pattern '"path"\s+"([^"]+)"' | % { $c += ($_.Matches[0].Groups[1].Value -replace '\\\\', '\') + '\steamapps\common\Stardew Valley' } }
+  }
+  $c | ? { Test-Path -LiteralPath "$_\Stardew Valley.dll" } | Select -First 1  # no Join-Path: it fails for a drive that isn't there
 }
 
 # ---------------------------------------------------------------- icon
@@ -154,7 +157,8 @@ Step '2/5 Game files'
 $fw = @{}
 Get-ChildItem "$A\mono\framework_net9.0", "$A\mono\lib_net9.0" -Filter *.dll | % { $fw[$_.Name] = 1 }
 $n = 0
-Get-ChildItem $GamePath -Filter *.dll | ? { -not $fw[$_.Name] } | % {
+# not the DLLs the builder brings itself: with SMAPI installed on the PC, its StardewModdingAPI.dll is in the game folder too
+Get-ChildItem $GamePath -Filter *.dll | ? { -not $fw[$_.Name] -and -not (Test-Path "$Payload\game\$($_.Name)") } | % {
   try { [Reflection.AssemblyName]::GetAssemblyName($_.FullName) | Out-Null; Copy-Item $_.FullName "$G\" -Force; $n++ } catch { }
 }
 Copy-Item (Join-Path $GamePath 'Stardew Valley.deps.json') "$G\" -Force
@@ -167,7 +171,8 @@ Progress 35
 Step '3/5 Mods'
 if ($Mods) {
   if (-not (Test-Path $Mods)) { Fail "Mods folder not found: $Mods" }
-  robocopy $Mods "$G\Mods" /E /XF *.zip /NFL /NDL /NJH /NJS /NP | Out-Null
+  # ConsoleCommands and SaveBackup (installed with SMAPI on the PC) are optional and not tested on the Switch
+  robocopy $Mods "$G\Mods" /E /XF *.zip /XD ConsoleCommands SaveBackup /NFL /NDL /NJH /NJS /NP | Out-Null
   Info "  $((Get-ChildItem "$G\Mods" -Directory).Count) mod folders"
 } else { Info '  (none)' }
 Progress 40

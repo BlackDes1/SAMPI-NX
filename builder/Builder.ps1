@@ -74,7 +74,7 @@ function Pick-Folder([Windows.Forms.TextBox]$tb, [string]$desc) {
 }
 
 $game = Add-Row '1. Stardew Valley (PC version 1.6.15)' 'Folder that contains "Stardew Valley.dll" (Steam or GOG).'
-$mods = Add-Row '2. Mods (optional)' 'Your PC Mods folder (SMAPI mods and content packs).'
+$mods = Add-Row '2. Mods (optional)' 'Your PC Mods folder; found automatically in the game folder. Clear it to build without mods.'
 $dest = Add-Row '3. Target: SD card or folder' 'e.g. E:\ – SMAPI-NX goes to \switch\smapi-nx. Existing saves are kept.'
 $game[1].Add_Click({ Pick-Folder $game[0] 'Stardew Valley' ; Update-Game })
 $mods[1].Add_Click({ Pick-Folder $mods[0] 'Mods' })
@@ -130,11 +130,18 @@ $note.ForeColor = [Drawing.Color]::DimGray; $note.Location = New-Object Drawing.
 $f.Controls.Add($note)
 
 # ---------------------------------------------------------------- logic
+$script:autoMods = ''
 function Update-Game {
   $p = $game[0].Text.Trim().Trim('"')
   if (-not $p) { $game[2].Text = 'Folder that contains "Stardew Valley.dll" (Steam or GOG).'; $game[2].ForeColor = [Drawing.Color]::DimGray; return }
   $dll = Join-Path $p 'Stardew Valley.dll'
   if (Test-Path -LiteralPath $dll) {
+    # SMAPI's standard Mods folder; a folder the user chose (or cleared) stays
+    if ($mods[0].Text -eq $script:autoMods) {
+      $m = Join-Path $p 'Mods'
+      $script:autoMods = $(if (Test-Path -LiteralPath $m) { $m } else { '' })
+      $mods[0].Text = $script:autoMods
+    }
     $v = (Get-Item $dll).VersionInfo.FileVersion
     $game[2].Text = "Found: version $v" + $(if ($v -notlike '1.6.15*') { ' – only 1.6.15 is tested!' } else { ' ✓' })
     $game[2].ForeColor = $(if ($v -like '1.6.15*') { [Drawing.Color]::ForestGreen } else { [Drawing.Color]::DarkOrange })

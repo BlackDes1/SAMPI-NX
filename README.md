@@ -44,8 +44,8 @@ Double-click **`SMAPI-NX Builder.cmd`**. A window opens. If Windows asks whether
 ### 3. Fill in the four fields (top to bottom)
 | Field | What to choose |
 |---|---|
-| **1. Stardew Valley folder** | Your PC game folder, the one that contains `Stardew Valley.dll`. Steam: right-click the game → *Manage → Browse local files*. The builder shows *"Found: version 1.6.15 ✓"* when it is right. |
-| **2. Mods folder** (optional) | The folder with your SMAPI mods. Leave empty for no mods. **Mods must be extracted** (see below) – `.zip` files are ignored. |
+| **1. Stardew Valley folder** | Your PC game folder, the one that contains `Stardew Valley.dll`. Found automatically for Steam (any drive) and GOG (standard folder); *Browse…* chooses another one. Steam: right-click the game → *Manage → Browse local files*. The builder shows *"Found: version 1.6.15 ✓"* when it is right. |
+| **2. Mods folder** (optional) | The folder with your SMAPI mods. `<game folder>\Mods` is filled in when it exists; *Browse…* chooses another one. Clear it for no mods. SMAPI's own `ConsoleCommands` and `SaveBackup` are skipped. **Mods must be extracted** (see below) – `.zip` files are ignored. |
 | **3. Target** | Your **SD card** (e.g. `E:\`) or any empty folder that you copy to the SD card later. |
 | **4. Options** | Keep *Use the game icon* checked. |
 
