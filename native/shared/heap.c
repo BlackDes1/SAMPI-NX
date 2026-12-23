@@ -47,7 +47,7 @@ void __libnx_initheap(void)
             diagAbortWithResult(MAKERESULT(Module_Libnx, LibnxError_HeapAllocFailed));
     }
 
-	// Give libnx half the heap and mono the other half, Align the mono side to 4MB because we know that's the biggest granularity it needs.
+	// Give libnx half the heap and mono the other half, Align the mono side to 32MB (SMAPI-NX, was 4MB): mono aligns its allocations relative to this address, and the GC nursery must be aligned to its own size.
     // TODO: Consider a better split for this. In practice it's compilcated because mono might allocate internal data structures via malloc, any mesa/opengl allocations are also handled by libnx.
 	// SMAPI-NX: native gets the larger share. Stardew + mods ran out of native heap (Mesa textures, interpreter
 	// code, mono metadata) at 50/50 while the managed side still had room. Tune with SMAPINX_NATIVE_HEAP_PERCENT.
@@ -55,7 +55,7 @@ void __libnx_initheap(void)
 #define SMAPINX_NATIVE_HEAP_PERCENT 60
 #endif
 	size_t newlib_size = size / 100 * SMAPINX_NATIVE_HEAP_PERCENT;
-	mono_heap_start = (((intptr_t)addr + newlib_size) + (0x400000 - 1)) & ~(0x400000 - 1);
+	mono_heap_start = (((intptr_t)addr + newlib_size) + (0x2000000 - 1)) & ~(intptr_t)(0x2000000 - 1);
 	mono_heap_end   = (intptr_t)addr + size;
 
     libnx_heap_start = (intptr_t)addr;

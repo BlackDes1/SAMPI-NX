@@ -6,14 +6,16 @@ using HarmonyLib;
 
 /// <summary>
 /// Diagnostics (file 'game/slowcalls', one "Assembly|Full.Type:Method" or "Assembly|Full.Type:*" per line): logs each call
-/// that takes 50 ms or more, with its first argument.
+/// that takes 50 ms or more ("ms:<n>" on a line of its own: n ms), with its first argument.
 /// </summary>
 static class SlowCalls
 {
     [ThreadStatic] static int depth;
+    static double limit = 50;
 
     public static void Install(string[] specs)
     {
+        foreach (string s in specs.Where(s => s.StartsWith("ms:"))) limit = double.Parse(s[3..]);
         void Loaded(Assembly a)
         {
             string name = a.GetName().Name;
@@ -37,6 +39,6 @@ static class SlowCalls
     {
         depth--;
         double ms = Stopwatch.GetElapsedTime(__state).TotalMilliseconds;
-        if (ms >= 50) Boot.Log($"slow: {new string(' ', depth * 2)}{__originalMethod.DeclaringType.Name}.{__originalMethod.Name}({(__args.Length > 0 ? __args[0] : "")}) {ms:0} ms");
+        if (ms >= limit) Boot.Log($"slow: {new string(' ', depth * 2)}{__originalMethod.DeclaringType.Name}.{__originalMethod.Name}({(__args.Length > 0 ? __args[0] : "")}) {ms:0} ms");
     }
 }

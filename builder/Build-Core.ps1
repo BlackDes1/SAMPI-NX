@@ -172,6 +172,18 @@ if ($Mods) {
 } else { Info '  (none)' }
 Progress 40
 
+# The code that reads and writes save files is generated from the game and the mods. Make it here, so the turbo build
+# compiles it; without this step the console makes it itself, and that is slow until the next build.
+$save = Join-Path $Root 'savecode\savecode.exe'
+if (Test-Path $save) {
+  Info '  Save code ...'
+  $ErrorActionPreference = 'Continue'
+  & $save $G "$G\Mods" "$A\home\smapi-nx-aot" 2>&1 | % { "$_" } | ? { $_ -notmatch 'XmlSerializer: code' } | % { Info $_ }
+  if ($LASTEXITCODE -ne 0) { Info '  Save code: not complete, the console makes the rest (loading and saving are slower)' }
+  $ErrorActionPreference = 'Stop'
+}
+Progress 42
+
 Step '4/5 Icon'
 $icon = Join-Path $A 'icon.jpg'
 if (-not $NoIcon) {
@@ -211,7 +223,4 @@ Progress 100
 Info ''
 Info "Done: $A"
 Info 'On the Switch: hold R while starting any game, then pick "smapi_nx" in the Homebrew Menu.'
-if (-not (Test-Path (Join-Path $A 'home\smapi-nx-aot\SmapiNxXml_SaveGame_*.dll'))) {
-  Info 'Tip: play once until you have slept and saved, then build again to the same SD card: loading and saving get much faster.'
-}
 Info '##DONE'

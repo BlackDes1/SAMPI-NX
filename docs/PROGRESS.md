@@ -628,7 +628,7 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
     `home/smapi-nx-aot/SmapiNxXml_*.dll` (name = hash of mapping + assembly MVIDs), loaded in later sessions and compiled to
     native code by the builder. Work-arounds for .NET 9: IL copy bug at blob ends (one blob per method), missing
     RTSpecialName and duplicate default constructor. PC check: `tools/xmlcachetest`. Off: `game/no-xmlcache`.
-    Needs a second builder run after the first save; copy new DLLs from the console to `test/builder-target` first.
+    (Needed a second builder run after the first save until the next session's `tools/savecode`.)
   - `SpaceCoreLocals.cs` (home/spacecore-locals.txt), one load per cue sound file (`ModFixes.cs`, Piano Valley), faster
     member check (`XmlHybrid.cs`), `Preload.cs` (55 assets, 0.6 s, at LoadStage.Loaded; off: `game/no-preload`), starter warm
     list `package/jit-warm-start.txt` -> `game/jit-warm-start.txt`.
@@ -643,3 +643,23 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
   sky, drifting clouds (Minigames/Clouds), soft logo shadow, text without a panel, gold bar. The logo was cut 2 px short
   (398 of 400) and shows without the plank ends beside the ropes (`LogoParts`). A new SMAPI DLL needs a full builder run,
   since the mods' AOT code depends on its MVID. The HOME tile (forwarder) keeps the icon the NRO had when it was made.
+- One build + steady 60 FPS (2026-12-23, hardware, farm `ssf`):
+  - `tools/savecode` (win-x64 exe in the builder package, ~5-15 s, step "Save code"): makes on the PC what the console only
+    saved during its first start, so the first turbo build already compiles it.
+    1. Save serializers: runs `XmlCache` on the game; SpaceCore's extra fields/types are read from the mods' IL
+       (`RegisterCustomProperty`, `RegisterSerializerType`) and registered with SpaceCore's own `SerializerManager`.
+    2. Mods that SMAPI rewrites: runs SMAPI's own `AssemblyLoader` over all mods (retry for mods that need another one first).
+       Output is byte-identical to the console's files (checked: CommunityCenterHelper, FriendsForever, LadderLocator).
+    A wrong guess is harmless: the console looks files up by hash and makes a missing one itself.
+  - The cache key uses the MVID only for game assemblies, name + version for the rest. Files: `SmapiNxXml2_*`.
+  - Check: builder run without any `home/smapi-nx-aot`, installed on the console with that folder emptied: 0 serializers
+    generated. First save 4.3 + 4.1 s, second 2.8 + 3.4 s.
+  - GC: mono's nursery was capped at 4 MB by the heap's alignment. `heap.c` aligns the heap to 32 MB, `main.c` sets
+    `nursery-size=32m`: frames with GC per test round 68/96 -> 13/13. `minor=simple-par` was not better.
+  - The log wrote to the SD card on the game thread (~7 ms per line): while playing, the writer thread saves it now (<= 1 s).
+    HITCH/stress lines no longer call `GC.GetTotalMemory` (~95 ms each).
+  - Result: 58-60 FPS, places visited before 60 FPS with 0-2 late frames per 10 s. Left: 40-110 ms once per new place, first
+    menu ~0.4 s, day change. `new GameMenu()` at LoadStage.Loaded fails (NullReferenceException); compiling AOT methods ahead
+    brought nothing measurable. Both removed.
+  - Test tools: the stress test only runs on the save named in `game/stresstest`. `sw_tool.py run` can't see a running
+    forwarder game (empty title id): always `kill` first, after a screenshot shows that nobody plays.

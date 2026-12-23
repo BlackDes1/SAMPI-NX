@@ -62,6 +62,10 @@ static class Preload
                 Asset(texture, $"TerrainFeatures\\{tree}_{season}");
                 Asset(texture, $"TerrainFeatures\\{tree}");
             }
+            foreach (string name in new[] { "TerrainFeatures\\grass", "Buildings\\Mailbox", "Buildings\\Shipping Bin", "Buildings\\houses_PaintMask" })
+                Asset(texture, name);
+            foreach (string name in new[] { "Gunther", "Marlon", "Bouncer" })
+                Asset(strings, "Characters\\Dialogue\\" + name);
             foreach (object location in (IEnumerable)AccessTools.Property(game1, "locations").GetValue(null))
                 Asset(strings, "Data\\Events\\" + AccessTools.Property(location.GetType(), "Name").GetValue(location));
         }

@@ -13,9 +13,10 @@ using HarmonyLib;
 
 /// <summary>
 /// Keeps the code XmlSerializer generates (5-10 s for the save types on the console, plus its JIT compile time) as normal
-/// assemblies in home/smapi-nx-aot. Later sessions load them, and the builder compiles them to native code with the other
-/// assemblies of that folder. The file name has a hash of everything the code depends on, so a changed game, mod or set
-/// of mod save fields gets new code. The file 'game/no-xmlcache' turns this off.
+/// assemblies in home/smapi-nx-aot. The builder makes the same files on the PC (tools/savecode runs this class) and compiles
+/// them to native code; what it couldn't predict is generated here once and loaded in later sessions. The file name has a
+/// hash of everything the code depends on, so a changed game, mod or set of mod save fields gets new code. The hash must be
+/// the same on the PC and the console. The file 'game/no-xmlcache' turns this off.
 /// </summary>
 static class XmlCache
 {
@@ -24,11 +25,14 @@ static class XmlCache
     static MethodInfo generate;
     [ThreadStatic] static string persistName; // set while the generator runs for the cache
     static readonly HashSet<string> used = new();
-    static readonly Dictionary<Assembly, bool> usesSpaceCore = new();
+    // copied unchanged from the PC game, so their exact build can be part of the hash (SMAPI rewrites mods, .NET differs)
+    static readonly HashSet<string> GameAssemblies = new() { "Stardew Valley", "StardewValley.GameData", "Netcode", "MonoGame.Framework", "xTile" };
 
     public static void Install(Harmony h, string cacheDir)
     {
         dir = cacheDir;
+        if (Directory.Exists(dir))
+            foreach (string old in Directory.GetFiles(dir, "SmapiNxXml_*")) File.Delete(old); // first version of the hash
         Assembly xml = typeof(XmlSerializer).Assembly;
         generate = AccessTools.Method(xml.GetType("System.Xml.Serialization.TempAssembly"), "GenerateRefEmitAssembly");
         MethodInfo create = AccessTools.Method(xml.GetType("System.Xml.Serialization.CodeGenerator"), "CreateAssemblyBuilder");
@@ -86,8 +90,11 @@ static class XmlCache
         string path = null;
         try
         {
+            // serializers made from a mapping have no type here; with it they share the code of those made from the type
+            if (xmlMappings.Length == 1 && types.All(t => t == null) && Get(Get(Get(Get(xmlMappings[0], "Accessor"), "Mapping"), "TypeDesc"), "Type") is Type mapped)
+                types = new[] { mapped };
             string root = types.Length > 0 && types[0] != null ? types[0].ToString() : "mapping." + Get(Get(xmlMappings[0], "Accessor"), "Name");
-            string prefix = "SmapiNxXml_" + new string(root.Split('.').Last().Where(char.IsAsciiLetterOrDigit).Take(40).ToArray()) + "_" + Hash(root, 6) + "_";
+            string prefix = "SmapiNxXml2_" + new string(root.Split('.').Last().Where(char.IsAsciiLetterOrDigit).Take(40).ToArray()) + "_" + Hash(root, 6) + "_";
             string name = prefix + Hash(Describe(xmlMappings, types), 16);
             path = Path.Combine(dir, name + ".dll");
             long tKey = sw.ElapsedMilliseconds;
@@ -152,7 +159,7 @@ static class XmlCache
                 if (Get(mapping, "Members") is System.Collections.IEnumerable members)
                     foreach (object mem in members)
                     {
-                        lines.Add($"{head} . {Get(mem, "Name")} {TypeText(Get(mem, "TypeDesc"), assemblies)} {Get(mem, "ReadOnly")} {Get(mem, "CheckShouldPersist")} {Get(mem, "CheckSpecified")} {Get(mem, "SequenceId")}");
+                        lines.Add($"{head} . {Get(mem, "Name")} {TypeText(Get(mem, "TypeDesc"), assemblies)} {Get(mem, "ReadOnly")} {Get(mem, "CheckShouldPersist")} {Get(mem, "CheckSpecified")} {Get(mem, "SequenceId")} {MemberText(Get(mem, "MemberInfo") as MemberInfo)}");
                         foreach (string kind in new[] { "Elements", "Attribute", "Text" })
                         {
                             object v = Get(mem, kind);
@@ -165,24 +172,24 @@ static class XmlCache
                 if (Get(mapping, "Constants") is System.Collections.IEnumerable constants)
                     foreach (object c in constants) lines.Add($"{head} = {Get(c, "Name")} {Get(c, "XmlName")} {Get(c, "Value")}");
             }
-        // SpaceCore's extra save fields call methods of the mods that registered them
-        foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
-            if (!a.IsDynamic && UsesSpaceCore(a)) assemblies.Add(a);
         foreach (Assembly a in assemblies)
-            lines.Add($"assembly {a.GetName().Name} {a.ManifestModule.ModuleVersionId}");
+        {
+            AssemblyName n = a.GetName();
+            lines.Add($"assembly {n.Name} {(GameAssemblies.Contains(n.Name) ? a.ManifestModule.ModuleVersionId : n.Version)}");
+        }
         lines.Sort(StringComparer.Ordinal); // hash tables: the order isn't fixed
         return string.Join("\n", lines);
     }
 
-    static bool UsesSpaceCore(Assembly a)
+    /// <summary>How the generated code reaches a member: field or property, and the methods behind a mod's extra field.</summary>
+    static string MemberText(MemberInfo m) => m switch
     {
-        lock (usesSpaceCore)
-        {
-            if (!usesSpaceCore.TryGetValue(a, out bool yes))
-                usesSpaceCore[a] = yes = a.GetName().Name == "SpaceCore" || a.GetReferencedAssemblies().Any(r => r.Name == "SpaceCore");
-            return yes;
-        }
-    }
+        null => "-",
+        PropertyInfo p => $"property {MethodText(p.GetGetMethod(true))} {MethodText(p.GetSetMethod(true))}",
+        _ => $"{m.MemberType} {m.DeclaringType}"
+    };
+
+    static string MethodText(MethodInfo m) => m == null ? "-" : $"{m.DeclaringType}.{m.Name}{(m.IsStatic ? " static" : "")}{(m.IsPublic ? "" : " private")}";
 
     static void Accessor(object acc, string prefix, List<string> lines, HashSet<Assembly> assemblies) =>
         lines.Add($"{prefix}{acc.GetType().Name} {Get(acc, "Name")}|{Get(acc, "Namespace")}|{Get(acc, "Form")}|{Get(acc, "IsNullable")}|{Get(acc, "Any")}|{Get(acc, "Default")} {TypeText(Get(Get(acc, "Mapping"), "TypeDesc"), assemblies)}");

@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 
-// Hardware stability test (file switch game/stresstest): after the save is loaded it warps through several maps, opens
+// Hardware stability test (file switch game/stresstest, content: the save folder it may use): after the save is loaded it warps through several maps, opens
 // the game menu and sleeps (new day + save), two rounds. Every step is logged as "stress: ..." in smapi-nx-boot.txt.
 static class StressTest
 {
@@ -26,6 +26,11 @@ static class StressTest
             .FirstOrDefault(m => m.Name == "TryHandle" && m.GetParameters().FirstOrDefault()?.ParameterType == typeof(string[]));
         menuProp = game1?.GetProperty("activeClickableMenu", BindingFlags.Public | BindingFlags.Static);
         if (tryHandle == null || menuProp == null) { log("stress: not started (DebugCommands.TryHandle or activeClickableMenu not found)"); done = true; return; }
+        // it sleeps and saves: only on the save folder named in the file, never on whatever farm happens to be loaded
+        string farm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "StardewModdingAPI")?.GetType("StardewModdingAPI.Constants")
+            ?.GetProperty("SaveFolderName", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as string;
+        string wanted = File.ReadAllText(Switch).Trim();
+        if (wanted.Length == 0 || farm != wanted) { log($"stress: REFUSED, loaded '{farm}', the file allows '{wanted}'"); done = true; return; }
         active = true;
         startDay = Day();
         log($"stress: started, day {startDay}, {Rounds} rounds of {Steps.Length} steps");
@@ -92,7 +97,7 @@ static class StressTest
             }
             object loc = G("currentLocation");
             string locName = loc?.GetType().GetProperty("NameOrUniqueName")?.GetValue(loc) as string;
-            log($"stress: {step + 1}/{Steps.Length * Rounds} '{cmd}' {result} in {sw.ElapsedMilliseconds} ms (day {Day()}, at {locName}, heap {GC.GetTotalMemory(false) >> 20} MB)");
+            log($"stress: {step + 1}/{Steps.Length * Rounds} '{cmd}' {result} in {sw.ElapsedMilliseconds} ms (day {Day()}, at {locName})");
             step++;
             wait = cmd == "sleep" ? Gap * 3 : Gap; // the new day (and its save) needs longer
             if (step >= Steps.Length * Rounds) { active = false; done = true; log($"stress: done, day {startDay} -> {Day()}"); }

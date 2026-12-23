@@ -30,9 +30,10 @@ int main(int argc, char *argv[])
     setenv("SMAPI_NX", "1", 1);
     // CPU boost (1785 MHz) while the game starts; SmapiNx.Boot turns it off once the game is idle. File no-boost: off.
     { FILE *nb = fopen("/switch/smapi-nx/game/no-boost", "r"); if (nb) fclose(nb); else appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad); }
-    // GC: concurrent marking of the old
-    // generation on the background cores (shorter pauses = fewer lag spikes). Override with MONO_GC_PARAMS.
-    setenv("MONO_GC_PARAMS", "major=marksweep-conc", 0);  // (nursery-size > 4m needs aligned valloc, not on libnx)  // SMAPI-NX platform marker (SMAPI LowLevelEnvironmentUtility)
+    // GC: concurrent marking of the old generation on the background cores (shorter pauses), and a 32 MB nursery: one
+    // collection per ~15 s of play instead of one per 2 s, each of which could cost a frame. The nursery must be aligned
+    // to its size, see heap.c. Override with MONO_GC_PARAMS (mono-options.txt).
+    setenv("MONO_GC_PARAMS", "major=marksweep-conc,nursery-size=32m", 0);
     // Harmony/MonoMod: generate replacements as DynamicMethods. mono exempts them from access checks;
     // Cecil-generated DMD assemblies fail on protected members (mono ignores IgnoresAccessChecksTo there).
     setenv("MONOMOD_DMDType", "dynamicmethod", 0);

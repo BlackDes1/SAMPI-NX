@@ -14,10 +14,11 @@ static class Boot
 
     internal static void Log(string s) => W(s);
     static bool sectionTimerOn, unpatchDone;
+    // while playing the writer's own thread saves the lines (within 1 s): writing to the SD card takes ~7 ms per line
     static void W(string s)
     {
         string line = $"[{DateTime.Now:HH:mm:ss.fff}] {s}";
-        try { lock (logLock) { log?.WriteLine(line); log?.Flush(); } } catch { }
+        try { lock (logLock) { log?.WriteLine(line); if (lastGameMode != 3) log?.Flush(); } } catch { }
         try { Console.WriteLine(line); } catch { }
     }
 
@@ -573,7 +574,7 @@ static class Boot
             object loc = g1.GetProperty("currentLocation", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
                 ?? g1.GetField("currentLocation", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
             string locName = loc?.GetType().GetProperty("Name")?.GetValue(loc) as string;
-            W($"HITCH {what} {ms:0} ms: GC {gc0}/{gc1} (minor/major), {CompileLabel} {ic - hInterpCount} methods {(im - hInterpMicros) / 1000} ms{assets}; location {locName}, menu {menu?.GetType().Name ?? "-"}, heap {GC.GetTotalMemory(false) >> 20} MB");
+            W($"HITCH {what} {ms:0} ms: GC {gc0}/{gc1} (minor/major), {CompileLabel} {ic - hInterpCount} methods {(im - hInterpMicros) / 1000} ms{assets}; location {locName}, menu {menu?.GetType().Name ?? "-"}");  // no GC.GetTotalMemory: it walks the heap, ~95 ms
         }
         catch (Exception e) { W("HITCH log failed: " + e.Message); }
     }
@@ -581,8 +582,19 @@ static class Boot
     static void CountPresent()
     {
         presents++;
-        presentTicks += System.Diagnostics.Stopwatch.GetTimestamp() - presentStart;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        presentTicks += now - presentStart;
+        // frames that missed their display slot (16.7 ms): how many, and how many of those had a garbage collection
+        double ms = (now - lastPresent) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        int gcs = GC.CollectionCount(0);
+        bool gc = gcs != presentGcs;
+        if (lastPresent != 0 && ms > 25) { lateFrames++; if (gc) lateGcFrames++; lateMs += ms - 16.7; if (ms > worstFrame) worstFrame = ms; }
+        if (gc && ms < 200) { gcFrames++; gcFrameMs += ms; }
+        lastPresent = now; presentGcs = gcs;
     }
+    static long lastPresent;
+    static int presentGcs, lateFrames, lateGcFrames, gcFrames;
+    static double lateMs, worstFrame, gcFrameMs;
 
     /// <summary>Where the frame time goes (logged with the fps line): game update, draw, present (GPU/swap), interpreter
     /// compile work (methods seen for the first time / tier-up) and garbage collections.</summary>
@@ -611,6 +623,8 @@ static class Boot
         int gcs = GC.CollectionCount(0);
         s += $", GCs {gcs - lastGcs}";
         lastGcs = gcs;
+        s += $", late frames {lateFrames} ({lateGcFrames} with GC, {lateMs:0} ms lost, worst {worstFrame:0} ms), frames with GC {gcFrames} (avg {(gcFrames == 0 ? 0 : gcFrameMs / gcFrames):0.0} ms)";
+        lateFrames = lateGcFrames = gcFrames = 0; lateMs = worstFrame = gcFrameMs = 0;
         updTicks = drawTicks = presentTicks = 0;
         return s;
     }
@@ -1000,7 +1014,10 @@ static class Boot
             W(PerfLine());
             if (lastGameMode == 3)
             {
-                try { int saved = SmapiNx.Runtime.InterpDetour.WarmSave(WarmPath); if (saved > 0) W($"warm list: +{saved} methods"); } catch { }
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { lock (WarmPath) { int saved = SmapiNx.Runtime.InterpDetour.WarmSave(WarmPath); if (saved > 0) W($"warm list: +{saved} methods"); } } catch { }
+                });
             }
             try
             {
@@ -1118,7 +1135,7 @@ static class Boot
             try { SlowCalls.Install(File.ReadAllLines(Path.Combine(dir, "slowcalls"))); } catch (Exception e) { W("slowcalls failed: " + e); }
         if (File.Exists(Path.Combine(dir, "profile")))
             Environment.SetEnvironmentVariable("SMAPI_NX_PROFILE", "1");
-        AppDomain.CurrentDomain.UnhandledException += (s, e) => W("UNHANDLED " + e.ExceptionObject);
+        AppDomain.CurrentDomain.UnhandledException += (s, e) => { W("UNHANDLED " + e.ExceptionObject); log?.Flush(); };
         AppDomain.CurrentDomain.AssemblyResolve += (s, e) =>
         {
             // game folder, then smapi-internal (mono's interpreter resolves SMAPI's Program.Main references

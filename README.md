@@ -87,12 +87,6 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 1. Start the game once (SMAPI prepares the new mods).
 2. Run the builder again with the same settings, so the new mods get compiled too. Mods that are not compiled still work, only slower.
 
-### After the first save
-
-Loading and saving get much faster after a second build: play once until you have slept and saved, then run the builder
-again with the same SD card. The console stores the save code it generated in `home/smapi-nx-aot`, and the builder
-compiles it to native code.
-
 ### Command line (instead of the window)
 `builder\Build-Core.ps1 -Mode build -GamePath "<game folder>" -Target E:\ -Mods "<mods folder>"`
 
