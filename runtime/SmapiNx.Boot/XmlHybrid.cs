@@ -313,11 +313,12 @@ static class XmlHybrid
         if (!needsCodegen.TryGetValue(__instance, out object flag))
         {
             string missing = null;
+            var check = System.Diagnostics.Stopwatch.StartNew();
             try { missing = FindMissingMember(__instance); } catch (Exception e) { Boot.Log("XmlSerializer: member check failed: " + e.Message); }
             flag = missing != null;
             needsCodegen.Add(__instance, flag);
             if (missing != null)
-                Boot.Log($"XmlSerializer: {missing} is not a real member (added by a mod's serializer patch); reading with the code-generated reader");
+                Boot.Log($"XmlSerializer: {missing} is not a real member (added by a mod's serializer patch); reading with the code-generated reader (check {check.ElapsedMilliseconds} ms)");
         }
         if ((bool)flag)
         {
@@ -368,20 +369,7 @@ static class XmlHybrid
 
     // ---- detection of members that exist only in the XML mapping (added by patches of the serializer generator) ----
 
-    static object Get(object o, string name)
-    {
-        if (o == null) return null;
-        Type t = o.GetType();
-        while (t != null)
-        {
-            PropertyInfo p = t.GetProperty(name, AnyInst | BindingFlags.DeclaredOnly);
-            if (p != null) return p.GetValue(o);
-            FieldInfo f = t.GetField(name, AnyInst | BindingFlags.DeclaredOnly);
-            if (f != null) return f.GetValue(o);
-            t = t.BaseType;
-        }
-        return null;
-    }
+    static object Get(object o, string name) => XmlCache.Get(o, name);
 
     static string FindMissingMember(XmlSerializer s)
     {
@@ -426,12 +414,22 @@ static class XmlHybrid
         return null;
     }
 
+    static readonly ConcurrentDictionary<Type, System.Collections.Generic.HashSet<string>> memberNames = new();
     static bool HasMember(Type t, string name)
     {
         const BindingFlags all = AnyInst | BindingFlags.FlattenHierarchy;
+        // inherited members are asked for once per derived type: remember the names per type
         for (Type x = t; x != null; x = x.BaseType)
-            if (x.GetField(name, all | BindingFlags.DeclaredOnly) != null || x.GetProperty(name, all | BindingFlags.DeclaredOnly) != null)
-                return true;
+        {
+            if (!memberNames.TryGetValue(x, out var names))
+            {
+                names = new();
+                foreach (FieldInfo f in x.GetFields(all | BindingFlags.DeclaredOnly)) names.Add(f.Name);
+                foreach (PropertyInfo p in x.GetProperties(all | BindingFlags.DeclaredOnly)) names.Add(p.Name);
+                memberNames[x] = names;
+            }
+            if (names.Contains(name)) return true;
+        }
         return false;
     }
 

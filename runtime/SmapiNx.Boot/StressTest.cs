@@ -8,7 +8,7 @@ using System.Reflection;
 static class StressTest
 {
     const string Switch = "/switch/smapi-nx/game/stresstest";
-    static readonly string[] Steps = { "warp Town", "menu", "close", "warp Mountain", "warp Beach", "warp BusStop", "warp Mine", "warp FarmHouse", "sleep" };
+    static readonly string[] Steps = { "warp Town", "menu", "close", "warp Mountain", "warp Beach", "warp BusStop", "warp Mine", "warp Farm 64 20", "warp FarmHouse", "sleep" };
     const int Rounds = 2, Gap = 600; // ticks between steps (~10 s)
 
     static bool active, done;
@@ -56,6 +56,7 @@ static class StressTest
             t.GetMethod("okClicked", any, null, Type.EmptyTypes, null)?.Invoke(menu, null);
         }
         else t.GetMethod("exitThisMenu", any)?.Invoke(menu, new object[] { true });
+        if (!Convert.ToBoolean(G("eventUp") ?? false)) game1.GetField("dialogueUp", BindingFlags.Public | BindingFlags.Static)?.SetValue(null, false); // else the next warp stays black; in events it would repeat the line
         log($"stress: closed {t.Name}");
         busyChecks = 0;
     }

@@ -701,6 +701,9 @@ static class Boot
                     warmLoaded = true;
                     try
                     {
+                        // first session: start with the list that ships with the builder
+                        string starter = Path.Combine(AppContext.BaseDirectory, "jit-warm-start.txt");
+                        if (!File.Exists(WarmPath) && File.Exists(starter)) File.WriteAllBytes(WarmPath, File.ReadAllBytes(starter)); // File.Copy: not implemented here
                         SmapiNx.Runtime.InterpDetour.WarmJitInBackground(WarmPath, W);
                         // Harmony replacements are compiled on their first call otherwise (25-130 ms each in game)
                         SmapiNx.Runtime.InterpDetour.JitCompileInBackground(SmapiNx.Runtime.InterpDetour.Replacements(), "Harmony replacements", W);
@@ -1097,12 +1100,22 @@ static class Boot
         {
             try { XmlHybrid.Install(); W("XmlSerializer: hybrid (reflection read, code-generated write)"); }
             catch (Exception e) { W("XmlSerializer hybrid not installed: " + e); }
+            if (!File.Exists(Path.Combine(dir, "no-xmlcache")))
+            {
+                try { XmlCache.Install(new Harmony("smapi-nx.xmlcache"), Path.Combine(Environment.GetEnvironmentVariable("HOME") ?? ".", "smapi-nx-aot")); W("XmlSerializer: code cache on"); }
+                catch (Exception e) { W("XmlSerializer: code cache not installed: " + e); }
+            }
         }
         try { InstallMoveOverwrite(dir); } catch (Exception e) { W("file move overwrite fix FAILED: " + e); }
         if (!File.Exists(Path.Combine(dir, "no-modfixes")))
         {
             try { ModFixes.Install(); } catch (Exception e) { W("mod fixes not installed: " + e); }
+            if (!File.Exists(Path.Combine(dir, "no-preload")))
+                try { Preload.Install(); } catch (Exception e) { W("preload not installed: " + e); }
+            try { SpaceCoreLocals.Install(); } catch (Exception e) { W("SpaceCore locals cache not installed: " + e); }
         }
+        if (File.Exists(Path.Combine(dir, "slowcalls")))
+            try { SlowCalls.Install(File.ReadAllLines(Path.Combine(dir, "slowcalls"))); } catch (Exception e) { W("slowcalls failed: " + e); }
         if (File.Exists(Path.Combine(dir, "profile")))
             Environment.SetEnvironmentVariable("SMAPI_NX_PROFILE", "1");
         AppDomain.CurrentDomain.UnhandledException += (s, e) => W("UNHANDLED " + e.ExceptionObject);

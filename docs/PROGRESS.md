@@ -623,3 +623,19 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
   never finished. Fix: Harmony prefix on `File.Move(string, string, bool)` (`Program.cs`, `InstallMoveOverwrite`) deletes
   the target first; boot log line `file move overwrite fix: self-test ok`. Stress test: 2 sleeps + saves in a row ok.
   Not covered: `File.Replace` and native `rename()` callers. Save backup: `test/save-backup-1223`.
+- Loading/saving session (2026-12-23, hardware, same farm, day 1 -> 3):
+  - Save serializers (`XmlCache.cs`): the code XmlSerializer generates is saved with PersistedAssemblyBuilder as
+    `home/smapi-nx-aot/SmapiNxXml_*.dll` (name = hash of mapping + assembly MVIDs), loaded in later sessions and compiled to
+    native code by the builder. Work-arounds for .NET 9: IL copy bug at blob ends (one blob per method), missing
+    RTSpecialName and duplicate default constructor. PC check: `tools/xmlcachetest`. Off: `game/no-xmlcache`.
+    Needs a second builder run after the first save; copy new DLLs from the console to `test/builder-target` first.
+  - `SpaceCoreLocals.cs` (home/spacecore-locals.txt), one load per cue sound file (`ModFixes.cs`, Piano Valley), faster
+    member check (`XmlHybrid.cs`), `Preload.cs` (55 assets, 0.6 s, at LoadStage.Loaded; off: `game/no-preload`), starter warm
+    list `package/jit-warm-start.txt` -> `game/jit-warm-start.txt`.
+  - Longest blocking update, before -> after: save list 10.8 -> 2.3 s; load 19.7 -> 10.8 s; first save 13.6 -> 3.6 s;
+    second night 9.9 -> 3.1 s. Title 50 -> 47 s. First visits: hitches >= 100 ms 0 (max 97 ms). 58-60 FPS, also on the farm.
+  - "draw ms" includes waiting for the display: `glClear` blocks 2-9 ms per frame for the next buffer (glprof), more when
+    there is less work. Real draw work is ~8 ms; FPS dips were first-time loads, not draw calls.
+  - Diagnostics: `game/slowcalls` (`SlowCalls.cs`). `File.Copy` isn't implemented on the console; file times of open files
+    can't be read. Stress test: festival days and forced closing of dialogues need `dialogueUp = false` outside events.
+  - Open: SpaceCore entry still 5 s (2.7 s before its patches unexplained), asset loading ~5 s of the save load.

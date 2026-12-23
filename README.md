@@ -87,6 +87,12 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 1. Start the game once (SMAPI prepares the new mods).
 2. Run the builder again with the same settings, so the new mods get compiled too. Mods that are not compiled still work, only slower.
 
+### After the first save
+
+Loading and saving get much faster after a second build: play once until you have slept and saved, then run the builder
+again with the same SD card. The console stores the save code it generated in `home/smapi-nx-aot`, and the builder
+compiles it to native code.
+
 ### Command line (instead of the window)
 `builder\Build-Core.ps1 -Mode build -GamePath "<game folder>" -Target E:\ -Mods "<mods folder>"`
 
@@ -95,6 +101,8 @@ On the Switch: **hold R** while starting any installed game (title takeover – 
 |---|---|
 | `/switch/smapi-nx/no-loadscreen` | no SMAPI-NX loading screen |
 | `/switch/smapi-nx/game/no-modfixes` | turn off built-in mod fixes (Buff Framework reload fix) |
+| `/switch/smapi-nx/game/no-xmlcache` | don't keep the generated save code |
+| `/switch/smapi-nx/game/no-preload` | don't preload assets while a save loads |
 | `/switch/smapi-nx/game/no-locspread` | update every location every tick (default: locations without a player every 3rd tick) |
 | `/switch/smapi-nx/game/locspread` | contains a number N (1–8): update locations without a player every N ticks |
 | `/switch/smapi-nx/game/unpatch` | lines `<harmony id> <Full.Type>.<Method>`: remove these mod patches at load (for performance) |

@@ -211,4 +211,7 @@ Progress 100
 Info ''
 Info "Done: $A"
 Info 'On the Switch: hold R while starting any game, then pick "smapi_nx" in the Homebrew Menu.'
+if (-not (Test-Path (Join-Path $A 'home\smapi-nx-aot\SmapiNxXml_SaveGame_*.dll'))) {
+  Info 'Tip: play once until you have slept and saved, then build again to the same SD card: loading and saving get much faster.'
+}
 Info '##DONE'

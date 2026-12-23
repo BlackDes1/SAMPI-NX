@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using Microsoft.Xna.Framework.Audio;
 
 /// <summary>
 /// Fixes for mods that cause frame hitches on the console.
@@ -35,6 +36,7 @@ static class ModFixes
     {
         if (installed) return;
         installed = true;
+        try { PatchCueSounds(); } catch (Exception e) { Boot.Log("mod fixes: cue sounds not patched: " + e.Message); }
         try
         {
             Type helper = smapi.GetType("StardewModdingAPI.Framework.ModHelpers.GameContentHelper");
@@ -76,5 +78,38 @@ static class ModFixes
         if (++skipped % 50 == 1)
             Boot.Log($"mod fixes: skipped reload of {key} ({skipped}x so far)");
         return false;
+    }
+
+    // ---- Data/AudioChanges: mods use one big file for several cues (Piano Valley: 25 MB per season, 3 cues each), and the
+    // game loads it again for each: +4 s start time and +200 MB memory. Load each file once and share the sound.
+    static readonly Dictionary<string, WeakReference<SoundEffect>> cueSounds = new();
+    [ThreadStatic] static bool loadingCue;
+
+    static void PatchCueSounds()
+    {
+        Type manager = Type.GetType("StardewValley.Audio.AudioCueModificationManager, Stardew Valley", true);
+        var h = new Harmony("smapi-nx.cuesounds");
+        h.Patch(AccessTools.Method(manager, "ApplyCueModification"), new HarmonyMethod(typeof(ModFixes), nameof(CuePrefix)), finalizer: new HarmonyMethod(typeof(ModFixes), nameof(CueFinalizer)));
+        h.Patch(AccessTools.Method(typeof(SoundEffect), nameof(SoundEffect.FromStream), new[] { typeof(System.IO.Stream), typeof(bool) }),
+            new HarmonyMethod(typeof(ModFixes), nameof(FromStreamPrefix)), new HarmonyMethod(typeof(ModFixes), nameof(FromStreamPostfix)));
+    }
+
+    static void CuePrefix() => loadingCue = true;
+    static void CueFinalizer() => loadingCue = false;
+
+    static bool FromStreamPrefix(System.IO.Stream stream, ref SoundEffect __result, out string __state)
+    {
+        __state = null;
+        if (!loadingCue || stream is not System.IO.FileStream f) return true;
+        __state = $"{f.Name}|{f.Length}";
+        if (!cueSounds.TryGetValue(__state, out var known) || !known.TryGetTarget(out SoundEffect sound) || sound.IsDisposed) return true;
+        __result = sound;
+        __state = null;
+        return false;
+    }
+
+    static void FromStreamPostfix(SoundEffect __result, string __state)
+    {
+        if (__state != null && __result != null) cueSounds[__state] = new WeakReference<SoundEffect>(__result);
     }
 }
