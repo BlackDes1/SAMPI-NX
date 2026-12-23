@@ -259,6 +259,8 @@ void smapinx_register_icalls(void)
     mono_add_internal_call("StardewModdingAPI.Framework.ContentManagers.ManagedImageDecoder::NativeDecode", (const void *)smapinx_png_decode);
     mono_add_internal_call("StardewModdingAPI.Framework.ContentManagers.ManagedImageDecoder::NativeCopy", (const void *)smapinx_png_copy);
     mono_add_internal_call("SmapiNx.Runtime.InterpDetour::ThreadStats", (const void *)smapinx_thread_stats);
+    { extern int smapinx_core_info(void); mono_add_internal_call("SmapiNx.Runtime.InterpDetour::CoreInfo", (const void *)smapinx_core_info); }
+    { extern int smapinx_jit_compile(MonoMethod *); mono_add_internal_call("SmapiNx.Runtime.InterpDetour::JitCompile", (const void *)smapinx_jit_compile); }
     mono_add_internal_call("SmapiNx.Runtime.InterpDetour::Redirect", (const void *)smapinx_redirect);
     mono_add_internal_call("SmapiNx.Runtime.InterpDetour::NativeAvailable", (const void *)smapinx_available);
     mono_add_internal_call("SmapiNx.Runtime.InterpDetour::NativeHeapInfo", (const void *)smapinx_heap_info);

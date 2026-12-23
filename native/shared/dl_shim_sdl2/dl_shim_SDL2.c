@@ -1031,7 +1031,7 @@ void *getsym_SDL2(const char *name)
 	SYM_RESOLVE(SDL_GL_ResetAttributes);
 	SYM_RESOLVE(SDL_GL_SetAttribute);
 	SYM_RESOLVE(SDL_GL_SetSwapInterval);
-	SYM_RESOLVE(SDL_GL_SwapWindow);
+	SYM_RESOLVE_NAMED("SDL_GL_SwapWindow", smapinx_gl_swap_window);  // SMAPI-NX: SaltyNX FPS statistics + FPSLocker target (smapinx_saltynx.c)
 	SYM_RESOLVE(SDL_GL_SwapWindowWithResult);
 	SYM_RESOLVE(SDL_GL_UnloadLibrary);
 	SYM_RESOLVE(SDL_HasScreenKeyboardSupport);
@@ -1252,4 +1252,4 @@ void *getsym_SDL2(const char *name)
 	SYM_RESOLVE(SDL_LoadObject);
 	SYM_RESOLVE(SDL_UnloadObject);
 	return NULL;
-}
+}

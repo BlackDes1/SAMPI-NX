@@ -599,3 +599,22 @@ no audio (FAudio not built; game falls back); input untested; runtime is mono-nx
   (plain launcher, crashes in game) and the classic interpreter modes; the tools are required (checked before
   copying); a failed turbo build removes `smapi_nx.nro`; no `smapi_nx.standard.nro` copy any more (an old one is
   deleted). Builder end-to-end test passed (13 min). `jit-experimental` merged into `main` (fast-forward).
+- Stutter session (2026-12-21, hardware): JIT compiles were the main cause of in-game stutters.
+  - Measuring: mono profiler JIT events (`smapinx_perf.c`) feed the HITCH lines (`jit N methods X ms`); mono-options.txt
+    `SMAPINX_JITTRACE=slow:<ms>` logs slow compiles to native-log.txt. Even in JIT mode with AOT images, generic
+    instances over game/mod types (Dictionary<Vector2, …>.TryInsert, Linq ToDictionary<…>, …) and every Harmony
+    replacement (dynamic method) are JIT-compiled on first call: 50–150 ms per new area or menu.
+  - Fix: background JIT warm-up at the title screen: (1) the learned list `/switch/smapi-nx/home/jit-warm.txt` (methods
+    whose compile took ≥ 1 ms, saved every 10 s while playing), (2) all Harmony replacements. Compiled with the new icall
+    `InterpDetour.JitCompile` (`mono_compile_method`; mono's RuntimeHelpers.PrepareMethod does nothing). Verified with
+    pointers that the warmed code is reused. ~2800 methods in ~26 s on the background cores, done before a save loads.
+  - Same stress window (warps Town/Mountain/Beach/BusStop/Mine, game menu): JIT time inside hitches 836 ms → 2 ms,
+    hitches ≥ 100 ms 8 → 2, max 242 → 107 ms, sum 1756 → 960 ms. FPS median unchanged (60.1 on this farm).
+  - Tried and rejected: compiling the XmlSerializer writers in the background. During loading it costs ~18 s, during
+    play it caused 200–700 ms hitches (the main thread waits for the compiling thread at GC/JIT locks).
+  - Core 3: the process core mask is 0xF; helper threads now spread over cores 1–3 (file `no-core3`: 1–2).
+  - SaltyNX (`smapinx_saltynx.c`): writes NX-FPS statistics into SaltyNX's shared memory and applies FPSLocker targets
+    when it can connect. On hardware the connection fails with LimitReached: this process' session limit is 1/1
+    (title takeover), so the overlays can't show SMAPI-NX's FPS. SMAPI-NX runs normally with SaltyNX installed.
+  - Remaining hitches (30–110 ms) are first-time asset loads per location (Data/Events/<Location>, tree textures,
+    Data/WildTrees with Content Patcher edits) and the save screen (XmlSerializer codegen, ~4–6 s).

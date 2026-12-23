@@ -132,6 +132,12 @@ int main(int argc, char *argv[])
 
     domain = mono_jit_init("smapi_nx");
     smapinx_register_icalls();
+    {
+        extern int smapinx_jit_mode;
+        extern void smapinx_jit_profiler_install(void);
+        if (domain && smapinx_jit_mode)
+            smapinx_jit_profiler_install();  // JIT compile counts/time for the HITCH lines + learned warm list
+    }
     if (!domain)
     {
         fatal_error("Failed to initialize mono domain\n");

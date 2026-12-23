@@ -229,3 +229,72 @@ MonoString *smapinx_interp_prof(void)
     }
     return mono_string_new(mono_domain_get(), buf);
 }
+
+// ---- JIT compile statistics (JIT mode): mono's profiler JIT events feed the same counters and warm list as the
+// interpreter transform wrapper above, so the HITCH lines show "jit N methods X ms" and slow compiles (>= 1 ms) are
+// learned for the background warm-up (SmapiNx.Runtime InterpDetour.WarmSave/WarmJit).
+#include <mono/metadata/profiler.h>
+struct _MonoProfiler { int unused; };
+static struct _MonoProfiler g_jit_prof;
+static __thread u64 t_jit_start[8];
+static __thread int t_jit_depth;
+
+static void smapinx_jit_begin(MonoProfiler *p, MonoMethod *m)
+{
+    (void)p; (void)m;
+    int d = t_jit_depth++;
+    if (d < 8) t_jit_start[d] = armGetSystemTick();
+}
+
+static void smapinx_jit_end(MonoMethod *m, int ok)
+{
+    int d = --t_jit_depth;
+    if (d < 0) { t_jit_depth = 0; return; }
+    if (d >= 8) return;
+    u64 t = armGetSystemTick() - t_jit_start[d];
+    // nested compiles (a cctor run while compiling) are inside the outer time: count the time once
+    if (d == 0) __atomic_add_fetch(&g_transform_ticks, (s64)t, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_transforms, 1, __ATOMIC_RELAXED);
+    if (!ok || !m) return;
+    smapinx_warm_record(m, NULL, t);
+    // SMAPINX_JITTRACE=slow:<ms> (mono-options.txt): log every JIT compile that took at least <ms> milliseconds
+    static int trace_ms = -1;
+    if (trace_ms < 0) { const char *e = getenv("SMAPINX_JITTRACE"); trace_ms = e && !strncmp(e, "slow:", 5) ? atoi(e + 5) : 0; }
+    if (trace_ms > 0 && armTicksToNs(t) >= (u64)trace_ms * 1000000ull)
+    {
+        extern void io_debugf(const char *fmt, ...);
+        char *full = mono_method_full_name(m, 1);
+        MonoImage *img = mono_class_get_image(mono_method_get_class(m));
+        io_debugf("[jit-slow] %s: %s (%lld us) %p", img ? mono_image_get_name(img) : "?", full ? full : "?", (long long)(armTicksToNs(t) / 1000), m);
+        free(full);
+    }
+}
+
+static void smapinx_jit_done(MonoProfiler *p, MonoMethod *m, MonoJitInfo *ji) { (void)p; (void)ji; smapinx_jit_end(m, 1); }
+static void smapinx_jit_failed(MonoProfiler *p, MonoMethod *m) { (void)p; smapinx_jit_end(m, 0); }
+
+void smapinx_jit_profiler_install(void)
+{
+    MonoProfilerHandle h = mono_profiler_create(&g_jit_prof);
+    mono_profiler_set_jit_begin_callback(h, smapinx_jit_begin);
+    mono_profiler_set_jit_done_callback(h, smapinx_jit_done);
+    mono_profiler_set_jit_failed_callback(h, smapinx_jit_failed);
+}
+
+// icall InterpDetour::JitCompile(IntPtr method): JIT-compile a method now (RuntimeHelpers.PrepareMethod is not
+// implemented by mono). Returns 1 when native code exists afterwards. Used by the background JIT warm-up.
+extern void *mono_compile_method(MonoMethod *method);
+int smapinx_jit_compile(MonoMethod *m)
+{
+    void *code = m ? mono_compile_method(m) : NULL;
+    static int trace = -1;
+    if (trace < 0) trace = getenv("SMAPINX_JITTRACE") != NULL;
+    if (trace && m)
+    {
+        extern void io_debugf(const char *fmt, ...);
+        char *full = mono_method_full_name(m, 1);
+        io_debugf("[jit-warm] %s %p -> %p", full ? full : "?", m, code);
+        free(full);
+    }
+    return code ? 1 : 0;
+}

@@ -21,11 +21,11 @@ print(f"HITCHes: {len(h)} (>=30 ms)  >=50 ms: {sum(1 for _,ms,_ in h if ms>=50)}
 cause = collections.Counter(); cost = collections.Counter()
 for kind, ms, l in h:
     gc = re.search(r"GC (\d+)/(\d+)", l); gcs = gc and (int(gc.group(1)) + int(gc.group(2))) > 0
-    interp = re.search(r"interp (\d+) methods (\d+) ms", l); mods = re.findall(r"by ([A-Za-z0-9' _.-]+?),", l)
+    interp = re.search(r"(?:interp|jit) (\d+) methods (\d+) ms", l); mods = re.findall(r"by ([A-Za-z0-9' _.-]+?),", l)
     assets = re.search(r"(\d+) asset loads (\d+) ms", l)
     c = []
     if gcs: c.append("GC")
-    if interp and int(interp.group(2)) >= 5: c.append("interp")
+    if interp and int(interp.group(2)) >= 5: c.append("compile (jit/interp)")
     if assets and int(assets.group(2)) >= 5: c.append("assets")
     for m in set(mods): c.append("mod:" + m.strip())
     if not c: c.append("other")

@@ -46,6 +46,14 @@ namespace SmapiNx.Runtime
         [MethodImpl(MethodImplOptions.InternalCall)]
         public static extern void ThreadStats(out int spread, out int failed);
 
+        /// <summary>Process core mask (low 8 bits) and number of background cores (bits 8+): 2 = cores 1-2, 3 = cores 1-3.</summary>
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        public static extern int CoreInfo();
+
+        /// <summary>JIT-compile a method now (mono doesn't implement RuntimeHelpers.PrepareMethod). 1 = native code exists.</summary>
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern int JitCompile(IntPtr method);
+
         public static (long nativeUsed, long nativeSize, long managedSize) GetHeapInfo()
         {
             NativeHeapInfo(out long used, out long size, out long managed);
@@ -77,7 +85,8 @@ namespace SmapiNx.Runtime
             if (result != 0)
                 throw new NotSupportedException($"SMAPI-NX interpreter detour failed ({result}) for {original.DeclaringType?.FullName}.{original.Name}");
             ReplacementToOriginal[GetMonoMethod(replacement)] = original;
-            OriginalToReplacement[original] = replacement;
+            lock (OriginalToReplacement)
+                OriginalToReplacement[original] = replacement;
         }
 
         private static readonly Dictionary<MethodBase, MethodInfo> Forwarders = new();
@@ -158,8 +167,10 @@ namespace SmapiNx.Runtime
             {
                 string d = null;
                 try { d = Describe((IntPtr)p); } catch { }
-                if (d != null && WarmKnown.Add(d))
-                    lines.Add(d);
+                if (d != null)
+                    lock (WarmKnown)
+                        if (WarmKnown.Add(d))
+                            lines.Add(d);
             }
             if (lines.Count > 0)
                 System.IO.File.AppendAllLines(path, lines);
@@ -223,6 +234,84 @@ namespace SmapiNx.Runtime
                 catch { failed++; }
             }
             return compiled;
+        }
+
+        /// <summary>JIT mode: compile the methods of the learned warm list (JIT compiles that took >= 1 ms in earlier
+        /// sessions) on a low-priority background thread, so their first call in game doesn't stall a frame. Mono's JIT
+        /// is thread-safe; the thread runs on the background cores (core 3 when the process may use it).</summary>
+        public static void WarmJitInBackground(string path, Action<string> log)
+        {
+            if (!System.IO.File.Exists(path))
+                return;
+            var thread = new System.Threading.Thread(() =>
+            {
+                int compiled = 0, failed = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var loaded = new HashSet<string>();
+                foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+                    loaded.Add(a.GetName().Name);
+                foreach (string line in System.IO.File.ReadAllLines(path))
+                {
+                    lock (WarmKnown)
+                        if (!WarmKnown.Add(line))
+                            continue;
+                    if (!line.StartsWith("method|") || !AssembliesLoaded(line, loaded))
+                    {
+                        failed++;
+                        continue;
+                    }
+                    try
+                    {
+                        MethodBase m = Resolve(line.Substring(7));
+                        if (m == null || m.IsAbstract || m.ContainsGenericParameters)
+                        {
+                            failed++;
+                            continue;
+                        }
+                        if (JitCompile(m.MethodHandle.Value) == 1)
+                            compiled++;
+                        else
+                            failed++;
+                    }
+                    catch { failed++; }
+                }
+                log($"jit warm-up: compiled {compiled} methods from the warm list in {sw.ElapsedMilliseconds} ms ({failed} skipped)");
+            })
+            { IsBackground = true, Priority = System.Threading.ThreadPriority.Lowest, Name = "SMAPI-NX JIT warm-up" };
+            thread.Start();
+        }
+
+        /// <summary>JIT mode only: compile the given methods on a low-priority background thread (background cores), so
+        /// their first call doesn't stall a frame. Used for Harmony replacements and generated XmlSerializer writers,
+        /// which can't be in the warm list (dynamic methods / dynamic assemblies).</summary>
+        public static void JitCompileInBackground(IList<MethodBase> methods, string what, Action<string> log)
+        {
+            if (Environment.GetEnvironmentVariable("SMAPINX_JIT") != "1" || methods.Count == 0)
+                return;
+            var thread = new System.Threading.Thread(() =>
+            {
+                int compiled = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                foreach (MethodBase m in methods)
+                {
+                    try
+                    {
+                        if (!m.IsAbstract && !m.ContainsGenericParameters && JitCompile(GetMonoMethod(m)) == 1)
+                            compiled++;
+                    }
+                    catch { }
+                }
+                log($"jit warm-up: compiled {compiled}/{methods.Count} {what} in {sw.ElapsedMilliseconds} ms");
+            })
+            { IsBackground = true, Priority = System.Threading.ThreadPriority.Lowest, Name = "SMAPI-NX JIT warm-up" };
+            thread.Start();
+        }
+
+        /// <summary>The Harmony replacement methods (dynamic methods) applied so far.</summary>
+        public static List<MethodBase> Replacements()
+        {
+            lock (OriginalToReplacement)
+                return new List<MethodBase>(OriginalToReplacement.Values);
         }
 
         /// <summary>Whether every assembly named in a descriptor (", Name, Version=" in assembly-qualified names) is loaded,

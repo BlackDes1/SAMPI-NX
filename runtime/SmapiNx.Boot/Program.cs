@@ -378,7 +378,7 @@ static class Boot
                     var gc = GC.GetGCMemoryInfo();
                     SmapiNx.Runtime.InterpDetour.ThreadStats(out int spread, out int failed);
                     int gcs = GC.CollectionCount(0);
-                    W($"memory: native {used >> 20}/{size >> 20} MB, managed heap {gc.HeapSizeBytes >> 20} MB (committed {gc.TotalCommittedBytes >> 20}, region {managed >> 20} MB), threads on cores 1/2: {spread} ({failed} failed), GCs: {gcs}");
+                    W($"memory: native {used >> 20}/{size >> 20} MB, managed heap {gc.HeapSizeBytes >> 20} MB (committed {gc.TotalCommittedBytes >> 20}, region {managed >> 20} MB), threads on background cores: {spread} ({failed} failed, {CoresText()}), GCs: {gcs}");
                 }
                 catch (Exception e) { W("memory log failed: " + e.GetBaseException().Message); return; }
                 AudioDiag();
@@ -573,7 +573,7 @@ static class Boot
             object loc = g1.GetProperty("currentLocation", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
                 ?? g1.GetField("currentLocation", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
             string locName = loc?.GetType().GetProperty("Name")?.GetValue(loc) as string;
-            W($"HITCH {what} {ms:0} ms: GC {gc0}/{gc1} (minor/major), interp {ic - hInterpCount} methods {(im - hInterpMicros) / 1000} ms{assets}; location {locName}, menu {menu?.GetType().Name ?? "-"}, heap {GC.GetTotalMemory(false) >> 20} MB");
+            W($"HITCH {what} {ms:0} ms: GC {gc0}/{gc1} (minor/major), {CompileLabel} {ic - hInterpCount} methods {(im - hInterpMicros) / 1000} ms{assets}; location {locName}, menu {menu?.GetType().Name ?? "-"}, heap {GC.GetTotalMemory(false) >> 20} MB");
         }
         catch (Exception e) { W("HITCH log failed: " + e.Message); }
     }
@@ -588,6 +588,12 @@ static class Boot
     /// compile work (methods seen for the first time / tier-up) and garbage collections.</summary>
     static int perfLines;
 
+    static string CoresText()
+    {
+        int info = SmapiNx.Runtime.InterpDetour.CoreInfo();
+        return $"process core mask 0x{info & 0xFF:x}, background cores 1-{info >> 8}";
+    }
+
     static string PerfLine()
     {
         double ms(long t, int n) => n == 0 ? 0 : t * 1000.0 / System.Diagnostics.Stopwatch.Frequency / n;
@@ -595,7 +601,7 @@ static class Boot
         try
         {
             SmapiNx.Runtime.InterpDetour.InterpStats(out long count, out long micros);
-            s += $", interpreter compiled {count - lastTransforms} methods ({(micros - lastTransformMicros) / 1000} ms)";
+            s += $", {(jitMode ? "jit" : "interpreter")} compiled {count - lastTransforms} methods ({(micros - lastTransformMicros) / 1000} ms)";
             if (SmapiNx.Runtime.InterpDetour.PretransformedCount > 0)
                 s += $", precompiled {SmapiNx.Runtime.InterpDetour.PretransformedCount} ({SmapiNx.Runtime.InterpDetour.PretransformedMicros / 1000} ms total)";
             lastTransforms = count;
@@ -690,6 +696,17 @@ static class Boot
                     W($"precompiled {n} patched methods for the interpreter in {sw.ElapsedMilliseconds} ms");
                 // warm list: off by default for now; with runtime patches 15/17 compiling the list at the title screen
                 // occasionally hung on hardware (lock order with other threads), file 'warm-on' enables it
+                if (mode == 0 && !warmLoaded && jitMode && !File.Exists("/switch/smapi-nx/no-jitwarm"))
+                {
+                    warmLoaded = true;
+                    try
+                    {
+                        SmapiNx.Runtime.InterpDetour.WarmJitInBackground(WarmPath, W);
+                        // Harmony replacements are compiled on their first call otherwise (25-130 ms each in game)
+                        SmapiNx.Runtime.InterpDetour.JitCompileInBackground(SmapiNx.Runtime.InterpDetour.Replacements(), "Harmony replacements", W);
+                    }
+                    catch (Exception e) { W("jit warm-up not started: " + e.Message); }
+                }
                 if (mode == 0 && !warmLoaded && File.Exists("/switch/smapi-nx/warm-on"))
                 {
                     warmLoaded = true;
@@ -849,7 +866,10 @@ static class Boot
         catch (Exception e) { W("xmltest failed: " + e); }
     }
 
-    const string WarmPath = "/switch/smapi-nx/home/interp-warm.txt";
+    static readonly bool jitMode = Environment.GetEnvironmentVariable("SMAPINX_JIT") == "1";
+    // compile timings differ between the interpreter and the JIT, so each mode learns its own list
+    static readonly string WarmPath = jitMode ? "/switch/smapi-nx/home/jit-warm.txt" : "/switch/smapi-nx/home/interp-warm.txt";
+    static readonly string CompileLabel = jitMode ? "jit" : "interp";
     static bool warmLoaded, dialoguePrewarmed;
 
     // ---- native-original bodies for Harmony patches (see InterpDetour.GetNativeStub / runtime patch 17)

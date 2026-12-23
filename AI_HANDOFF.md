@@ -67,6 +67,10 @@ buttons, screenshots, file read/write) and **sys-ftpd**. If you rebuild this:
   the builder now makes only the JIT turbo build (no Turbo option, no 'Off'/classic modes in the GUI or Build-Core);
   tools are required and a failed turbo build removes `smapi_nx.nro`. Classic interpreter turbo still exists in
   `turbo/build_turbo.sh` (TURBO_JIT=0) for development.
+- Stutters: JIT warm-up (jit-warm.txt + Harmony replacements, background, `InterpDetour.WarmJitInBackground` /
+  `JitCompileInBackground`, icall `JitCompile`); details and numbers in PROGRESS "Stutter session". Don't compile on a
+  background thread while the game is playing (lock/GC contention causes worse hitches than the compile).
+- Helper threads use cores 1-3 (process core mask 0xF). SaltyNX can't be reached (process session limit 1/1).
 - Open: JIT pool usage (64 MB), remove diagnostic g_warnings
   ("SMAPI-NX diag") from the runtime source, draw ~12 ms is the main cost toward 60 FPS.
 
