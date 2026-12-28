@@ -61,7 +61,7 @@ Double-click **`SMAPI-NX Builder.cmd`**. A window opens. If Windows asks whether
 >
 > Wrong: `Mods\ContentPatcher.zip` (not extracted) or `Mods\ContentPatcher\ContentPatcher\manifest.json` (one folder too deep). Some zips contain several mods – extract all of them into `Mods`.
 
-The builder makes one build only: the **turbo build in ARM64 JIT mode** (the game, SMAPI and your mods are compiled to native ARM code on your PC; Harmony patches run as native code). It takes 10–20 minutes. With 7 GB+ RAM for WSL the .NET framework, MonoGame and xTile are additionally compiled with LLVM (with less RAM the build still works, ~20 % slower). The tools (step 4) are required.
+The builder makes one build only: the **turbo build in ARM64 JIT mode** (the game, SMAPI and your mods are compiled to native ARM code on your PC; Harmony patches run as native code). It takes 10–20 minutes. With 7 GB+ RAM for WSL the .NET framework and xTile are additionally compiled with LLVM (with less RAM the build still works, ~20 % slower). The tools (step 4) are required.
 
 ### 4. Install the tools (first time only)
 Box **5. Tools** shows whether the turbo tools are installed. If it says *Missing*, click **Install tools**:
@@ -87,6 +87,20 @@ Run the builder again with the same settings, so the new mods get compiled too. 
 
 ### Command line (instead of the window)
 `builder\Build-Core.ps1 -Mode build -GamePath "<game folder>" -Target E:\ -Mods "<mods folder>"`
+
+### Building on macOS / Linux (experimental)
+The GUI builder is Windows-only, but `builder/build.sh` performs the same copy and turbo steps using Docker/Colima/Podman (or directly on Linux with `--no-container`):
+
+```bash
+builder/build.sh --game "/path/to/Stardew Valley" --target "/path/to/sd" --mods "/path/to/Mods"
+```
+
+- **macOS game layout:** supported automatically (`Stardew Valley/Contents/MacOS` for the DLLs and `Stardew Valley.deps.json`, `Stardew Valley/Contents/Resources/Content` for `Content`).
+- **glibc requirement:** the bundled `mono-aot-cross` needs **glibc 2.43** or newer, so the stock `devkitpro/devkita64` image is too old on its own. `builder/Dockerfile.turbo` layers `devkitpro/devkita64:latest` onto `ubuntu:26.04` and is built automatically on first run (using `--platform linux/amd64`, e.g. Colima with Rosetta on Apple Silicon; allocate ~9 GB RAM when `TURBO_LLVM=1`).
+- **`savecode` helper (optional):** `tools/savecode` can be published for macOS or Linux with:
+  - `dotnet publish tools/savecode -c Release -r osx-x64` (use `osx-x64` under Rosetta on Apple Silicon — `osx-arm64` fails to load the x64 game DLLs)
+  - `dotnet publish tools/savecode -c Release -r linux-x64`
+  Pass `--savecode <path>` if it is not placed at `savecode/savecode` (or `savecode/osx-x64/savecode` / `savecode/linux-x64/savecode`).
 
 ### Switches (empty files you can create on the SD card)
 | File | Effect |

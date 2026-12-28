@@ -1,0 +1,7 @@
+# Container image for running turbo/build_turbo.sh on macOS (e.g. Colima/Docker with linux/amd64) or older Linux distros.
+# The bundled mono-aot-cross requires glibc 2.43, which is newer than the base devkitpro/devkita64 image.
+FROM devkitpro/devkita64:latest AS dkp
+FROM ubuntu:26.04
+RUN apt-get update && apt-get install -y --no-install-recommends python3 zlib1g libzstd1 libgmp10 libmpfr6 libmpc3 && rm -rf /var/lib/apt/lists/*
+COPY --from=dkp /opt/devkitpro /opt/devkitpro
+ENV DEVKITPRO=/opt/devkitpro

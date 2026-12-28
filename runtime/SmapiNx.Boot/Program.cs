@@ -193,19 +193,26 @@ static class Boot
     }
 
     /// <summary>The Switch SDL port doesn't send SDL_CONTROLLERDEVICEADDED for pads present at start-up,
-    /// so MonoGame never registers them. Register player 1 ourselves (on the game thread).</summary>
+    /// so MonoGame never registers them. Register players 1 to 4 ourselves (on the game thread).</summary>
     static void AfterGameInitialize(object __instance)
     {
         try
         {
             var gp = monoGame.GetType("Microsoft.Xna.Framework.Input.GamePad");
             var pads = (System.Collections.IDictionary)AccessTools.Field(gp, "Gamepads").GetValue(null);
-            // Label layout like the retail Switch game: Nintendo A = confirm (Xbox A), B = cancel.
-            // SDL's built-in "Switch Controller" mapping is positional (a:b1, b:b0).
+            // Match retail Switch Stardew Valley: A/B by label (Nintendo A = confirm, B = cancel),
+            // while X/Y stay positional (Nintendo Y/left = use tool = Xbox X, Nintendo X/top = menu = Xbox Y).
+            // SDL's built-in "Switch Controller" mapping is fully positional (a:b1, b:b0, x:b3, y:b2).
             int mapped = SDL_GameControllerAddMapping(SwitchPadMapping);
-            W($"controller mapping (label layout): {mapped}");
-            if (pads.Count == 0 && SDL_NumJoysticks() > 0 && SDL_IsGameController(0) != 0)
-                AccessTools.Method(gp, "AddDevice").Invoke(null, new object[] { 0 });
+            W($"controller mapping (retail Switch layout): {mapped}");
+            if (pads.Count == 0)
+            {
+                int joyCount = SDL_NumJoysticks();
+                var addDevice = AccessTools.Method(gp, "AddDevice");
+                for (int i = 0; i < joyCount && pads.Count < 4; i++)
+                    if (SDL_IsGameController(i) != 0)
+                        addDevice.Invoke(null, new object[] { i });
+            }
             W($"gamepads registered: {pads.Count}");
         }
         catch (Exception e) { W("gamepad registration failed: " + e.GetBaseException().Message); }
@@ -213,7 +220,7 @@ static class Boot
 
     [DllImport("SDL2")] static extern IntPtr SDL_JoystickOpen(int index);
     [DllImport("SDL2")] static extern int SDL_GameControllerAddMapping(string mapping);
-    const string SwitchPadMapping = "000038f853776974636820436f6e7400,Switch Controller,a:b0,b:b1,x:b2,y:b3,back:b11,start:b10,"
+    const string SwitchPadMapping = "000038f853776974636820436f6e7400,Switch Controller,a:b0,b:b1,x:b3,y:b2,back:b11,start:b10,"
         + "leftshoulder:b6,rightshoulder:b7,lefttrigger:b8,righttrigger:b9,leftstick:b4,rightstick:b5,"
         + "dpup:b13,dpdown:b15,dpleft:b12,dpright:b14,leftx:a0,lefty:a1,rightx:a2,righty:a3,";
     [DllImport("SDL2")] static extern IntPtr SDL_GameControllerMapping(IntPtr controller);
@@ -1170,6 +1177,8 @@ static class Boot
             InstallNativeOriginals();  // after Boot's own MonoGame patches (with native bodies those hung at startup)
             StartQuitWatcher(dir);
             StartMemoryLog();
+            try { LocalCoop.Install(dir, game); } catch (Exception e) { W("local split screen fix not installed: " + e); }
+            try { WindowFix.Install(game); } catch (Exception e) { W("window fix not installed: " + e); }
             try
             {
                 var sg = game.GetType("StardewValley.SaveGame");
