@@ -62,9 +62,10 @@ compile() {
   mkdir -p "$W/tmp-$n"
   llvm=""
   # TURBO_LLVM=1: LLVM code generation (needs the LLVM cross compiler with opt/llc in TURBO_LLVM_DIR or $KIT/bin)
-  # TURBO_JIT=1: LLVM only where JIT code can call it safely (framework, MonoGame, xTile); LLVM and mono's JIT pass float
-  # structs (Vector2) differently, so JIT-compiled Harmony replacements must not call LLVM code of the game or mods
-  jitllvm=1; [ "$TURBO_JIT" = 1 ] && ! [[ "$n" =~ ^(System|Microsoft\.Win32|Microsoft\.CSharp|Microsoft\.VisualBasic|MonoGame|xTile) ]] && jitllvm=0
+  # TURBO_JIT=1: LLVM only where JIT code can call it safely (framework, xTile); LLVM and mono's JIT pass float structs
+  # (Vector2) differently, so JIT-compiled Harmony replacements must not call LLVM code of the game, mods or MonoGame
+  # (mods patch SpriteBatch.Draw, which passes Vector2 on the stack to SpriteBatchItem.Set: rotated sprites were wrong)
+  jitllvm=1; [ "$TURBO_JIT" = 1 ] && ! [[ "$n" =~ ^(System|Microsoft\.Win32|Microsoft\.CSharp|Microsoft\.VisualBasic|xTile) ]] && jitllvm=0
   if [ "$TURBO_LLVM" = 1 ] && [ $jitllvm = 1 ] && ! echo ",$TURBO_LLVM_EXCLUDE," | grep -q ",$n,"; then
     LD=$LLVMBIN
     llvm="llvm,llvm-path=$LD,llvm-outfile=$W/obj/$n-llvm.o,llvmllc=-mcpu=cortex-a57,"
