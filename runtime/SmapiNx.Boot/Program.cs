@@ -193,7 +193,7 @@ static class Boot
     }
 
     /// <summary>The Switch SDL port doesn't send SDL_CONTROLLERDEVICEADDED for pads present at start-up,
-    /// so MonoGame never registers them. Register player 1 ourselves (on the game thread).</summary>
+    /// so MonoGame never registers them. Register players 1 to 4 ourselves (on the game thread).</summary>
     static void AfterGameInitialize(object __instance)
     {
         try
@@ -204,8 +204,10 @@ static class Boot
             // SDL's built-in "Switch Controller" mapping is positional (a:b1, b:b0).
             int mapped = SDL_GameControllerAddMapping(SwitchPadMapping);
             W($"controller mapping (label layout): {mapped}");
-            if (pads.Count == 0 && SDL_NumJoysticks() > 0 && SDL_IsGameController(0) != 0)
-                AccessTools.Method(gp, "AddDevice").Invoke(null, new object[] { 0 });
+            if (pads.Count == 0)
+                for (int i = 0; i < Math.Min(SDL_NumJoysticks(), 4); i++)
+                    if (SDL_IsGameController(i) != 0)
+                        AccessTools.Method(gp, "AddDevice").Invoke(null, new object[] { i });
             W($"gamepads registered: {pads.Count}");
         }
         catch (Exception e) { W("gamepad registration failed: " + e.GetBaseException().Message); }
@@ -1170,6 +1172,7 @@ static class Boot
             InstallNativeOriginals();  // after Boot's own MonoGame patches (with native bodies those hung at startup)
             StartQuitWatcher(dir);
             StartMemoryLog();
+            try { LocalCoop.Install(dir, game); } catch (Exception e) { W("local split screen fix not installed: " + e); }
             try
             {
                 var sg = game.GetType("StardewValley.SaveGame");
